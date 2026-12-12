@@ -5,8 +5,7 @@ namespace Chromalamp;
 internal static class Native
 {
     public const int SRCCOPY = 0x00CC0020;
-    public const int CAPTUREBLT = 0x40000000;
-    public const int HALFTONE = 4;
+    public const int COLORONCOLOR = 3;
     public const int WM_HOTKEY = 0x0312;
     public const int WM_MOUSEWHEEL = 0x020A;
     public const uint MOD_ALT = 0x0001;

@@ -12,7 +12,7 @@ internal sealed partial class MainForm : Form
     private readonly Settings settings;
     private readonly SyncEngine engine;
     private readonly NotifyIcon tray = new();
-    private readonly System.Windows.Forms.Timer uiTimer = new() { Interval = 40 };
+    private readonly System.Windows.Forms.Timer uiTimer = new() { Interval = 66 };
     private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 500 };
     private readonly List<Action> refreshers = new();
     private readonly List<Control> pages = new();
@@ -36,6 +36,7 @@ internal sealed partial class MainForm : Form
     private bool lastOnline;
     private int pageIndex = -1;
     private long lastHistoryTick;
+    private (int, int, int, string, string, bool) heroKey;
     private long lastInfoTick;
     private Color dispScreen = Color.FromArgb(20, 22, 30);
     private Color dispLamp = Color.FromArgb(20, 22, 30);
@@ -113,7 +114,7 @@ internal sealed partial class MainForm : Form
             value = false;
         }
         base.SetVisibleCore(value);
-        if (IsHandleCreated) uiTimer.Interval = Visible ? 40 : 400;
+        if (IsHandleCreated) uiTimer.Interval = Visible ? 66 : 500;
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -426,7 +427,16 @@ internal sealed partial class MainForm : Form
         hero.LampDetail = snap.HasFrame ? snap.Detail : settings.LampIp;
         hero.ModeText = snap.ModeLabel;
         hero.Dimming = snap.Dimming;
-        hero.Invalidate();
+        var key = (dispScreen.ToArgb(), dispLamp.ToArgb(), snap.Dimming, snap.Detail, snap.ModeLabel, snap.HasFrame);
+        if (!key.Equals(heroKey))
+        {
+            heroKey = key;
+            hero.Invalidate();
+        }
+
+        long now = Environment.TickCount64;
+        if (now - lastHistoryTick < 200) return;
+        lastHistoryTick = now;
 
         palette.Weights = snap.Weights;
         palette.Colors = snap.BucketColors;
@@ -444,12 +454,7 @@ internal sealed partial class MainForm : Form
         };
         tiles.Invalidate();
 
-        long now = Environment.TickCount64;
-        if (snap.Active && snap.HasFrame && now - lastHistoryTick > 200)
-        {
-            lastHistoryTick = now;
-            history.Push(dispLamp);
-        }
+        if (snap.Active && snap.HasFrame) history.Push(dispLamp);
     }
 
     private void UpdateLampInfo(EngineSnapshot snap)

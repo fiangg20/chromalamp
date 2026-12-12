@@ -89,8 +89,8 @@ internal sealed class MonitorInfo
 
 internal sealed class ScreenCapture : IDisposable
 {
-    public const int Width = 64;
-    public const int Height = 36;
+    public const int Width = 160;
+    public const int Height = 90;
     public const int Pixels = Width * Height;
 
     private IntPtr memDc = IntPtr.Zero;
@@ -98,7 +98,6 @@ internal sealed class ScreenCapture : IDisposable
     private IntPtr oldBitmap = IntPtr.Zero;
     private IntPtr bits = IntPtr.Zero;
     private readonly byte[] buffer = new byte[Pixels * 4];
-    private int rop = Native.SRCCOPY | Native.CAPTUREBLT;
 
     private void EnsureInit(IntPtr screenDc)
     {
@@ -119,7 +118,7 @@ internal sealed class ScreenCapture : IDisposable
         if (bitmap == IntPtr.Zero || bits == IntPtr.Zero) throw new InvalidOperationException("Could not create a capture surface");
 
         oldBitmap = Native.SelectObject(memDc, bitmap);
-        Native.SetStretchBltMode(memDc, Native.HALFTONE);
+        Native.SetStretchBltMode(memDc, Native.COLORONCOLOR);
     }
 
     public byte[] Grab(Rectangle region)
@@ -132,12 +131,7 @@ internal sealed class ScreenCapture : IDisposable
         try
         {
             EnsureInit(screenDc);
-            bool ok = Native.StretchBlt(memDc, 0, 0, Width, Height, screenDc, region.X, region.Y, region.Width, region.Height, rop);
-            if (!ok && rop != Native.SRCCOPY)
-            {
-                rop = Native.SRCCOPY;
-                ok = Native.StretchBlt(memDc, 0, 0, Width, Height, screenDc, region.X, region.Y, region.Width, region.Height, rop);
-            }
+            bool ok = Native.StretchBlt(memDc, 0, 0, Width, Height, screenDc, region.X, region.Y, region.Width, region.Height, Native.SRCCOPY);
             if (!ok) throw new InvalidOperationException("Windows refused the screen capture");
         }
         finally
