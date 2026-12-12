@@ -24,6 +24,18 @@ internal class BufferedControl : Control
         g.Clear(ParentBack);
         return g;
     }
+
+    protected void FillRound(Graphics g, RectangleF rect, float radius, Color fill, Color? border)
+    {
+        using var path = Theme.Round(rect, radius);
+        using var brush = new SolidBrush(fill);
+        g.FillPath(brush, path);
+        if (border.HasValue)
+        {
+            using var pen = new Pen(border.Value);
+            g.DrawPath(pen, path);
+        }
+    }
 }
 
 internal class AnimControl : BufferedControl
@@ -80,6 +92,7 @@ internal class Card : BufferedControl
     public string Title { get; set; } = "";
     public string Subtitle { get; set; } = "";
     public bool AutoHeight { get; set; } = true;
+    public bool Grouped { get; set; }
 
     public Card()
     {
@@ -88,14 +101,16 @@ internal class Card : BufferedControl
 
     public int Pad => Px(20);
 
+    private int PadX => Grouped ? 0 : Pad;
+
     public int HeaderHeight
     {
         get
         {
-            if (string.IsNullOrEmpty(Title)) return Pad;
-            int h = Pad + Px(24);
-            if (!string.IsNullOrEmpty(Subtitle)) h += Px(20);
-            return h + Px(10);
+            if (string.IsNullOrEmpty(Title)) return Grouped ? 0 : Pad;
+            int h = (Grouped ? 0 : Pad) + Px(24);
+            if (!string.IsNullOrEmpty(Subtitle)) h += Px(18);
+            return h + (Grouped ? Px(8) : Px(10));
         }
     }
 
@@ -121,18 +136,19 @@ internal class Card : BufferedControl
         if (laying || !AutoHeight || rows.Count == 0) return;
         laying = true;
         int y = HeaderHeight;
-        int gap = Px(6);
-        int width = Math.Max(Px(40), Width - Pad * 2);
+        int gap = Grouped ? Px(3) : Px(6);
+        int width = Math.Max(Px(40), Width - PadX * 2);
         int shown = 0;
         foreach (var row in rows)
         {
             if (!row.Control.Visible) continue;
             int h = Px(row.Design);
-            row.Control.SetBounds(Pad, y, width, h);
+            row.Control.SetBounds(PadX, y, width, h);
             y += h + gap;
             shown++;
         }
-        int total = shown == 0 ? HeaderHeight + Pad : y - gap + Pad;
+        int bottom = Grouped ? 0 : Pad;
+        int total = shown == 0 ? HeaderHeight + bottom : y - gap + bottom;
         if (Height != total) Height = total;
         laying = false;
     }
@@ -146,22 +162,37 @@ internal class Card : BufferedControl
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = Begin(e);
-        using (var path = Theme.Round(new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), Px(14)))
+        if (!Grouped)
         {
-            using var fill = new SolidBrush(BackColor);
-            using var border = new Pen(Theme.Border);
-            g.FillPath(fill, path);
-            g.DrawPath(border, path);
+            FillRound(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), Px(8), BackColor, Theme.Border);
         }
 
         if (!string.IsNullOrEmpty(Title))
         {
-            Theme.Draw(g, Title, Theme.H2, Theme.Fg, new Rectangle(Pad, Pad, Width - Pad * 2, Px(24)));
+            int top = Grouped ? 0 : Pad;
+            Theme.Draw(g, Title, Theme.Semi, Theme.Fg, new Rectangle(PadX, top, Width - PadX * 2, Px(24)));
             if (!string.IsNullOrEmpty(Subtitle))
             {
-                Theme.Draw(g, Subtitle, Theme.Small, Theme.Muted, new Rectangle(Pad, Pad + Px(24), Width - Pad * 2, Px(20)));
+                Theme.Draw(g, Subtitle, Theme.Small, Theme.Dim, new Rectangle(PadX, top + Px(24), Width - PadX * 2, Px(18)));
             }
         }
+    }
+}
+
+internal sealed class PageHeader : BufferedControl
+{
+    public string Title { get; set; } = "";
+
+    public PageHeader()
+    {
+        BackColor = Theme.Bg;
+        Height = Px(52);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = Begin(e);
+        Theme.Draw(g, Title, Theme.H1, Theme.Fg, new Rectangle(0, 0, Width, Height));
     }
 }
 
@@ -198,11 +229,11 @@ internal sealed class SettingRow : BufferedControl
         if (inner == null) return;
         if (Stacked)
         {
-            inner.SetBounds(0, Height - Px(26), Width, Px(24));
+            inner.SetBounds(Px(16), Height - Px(34), Math.Max(Px(20), Width - Px(32)), Px(24));
         }
         else
         {
-            inner.Location = new Point(Width - inner.Width, (Height - inner.Height) / 2);
+            inner.Location = new Point(Width - inner.Width - Px(16), (Height - inner.Height) / 2);
         }
     }
 
@@ -215,24 +246,27 @@ internal sealed class SettingRow : BufferedControl
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = Begin(e);
+        FillRound(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), Px(8), BackColor, Theme.Border);
+
+        int left = Px(16);
         if (Stacked)
         {
-            Theme.Draw(g, Title, Theme.Semi, Theme.Fg, new Rectangle(0, 0, Math.Max(Px(40), Width - Px(130)), Px(22)));
-            Theme.Draw(g, ValueText, Theme.Semi, Theme.AccentText, new Rectangle(Width - Px(120), 0, Px(120), Px(22)), TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
-            Theme.Draw(g, Desc, Theme.Small, Theme.Muted, new Rectangle(0, Px(21), Width, Px(18)));
+            Theme.Draw(g, Title, Theme.Body, Theme.Fg, new Rectangle(left, Px(10), Math.Max(Px(40), Width - Px(150)), Px(22)));
+            Theme.Draw(g, ValueText, Theme.Semi, Theme.AccentText, new Rectangle(Width - Px(136), Px(10), Px(120), Px(22)), TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+            Theme.Draw(g, Desc, Theme.Small, Theme.Muted, new Rectangle(left, Px(32), Width - Px(32), Px(18)));
             return;
         }
 
-        int innerWidth = inner != null ? inner.Width + Px(16) : 0;
-        int textWidth = Math.Max(Px(40), Width - innerWidth);
+        int innerWidth = inner != null ? inner.Width + Px(32) : Px(16);
+        int textWidth = Math.Max(Px(40), Width - left - innerWidth);
         if (string.IsNullOrEmpty(Desc))
         {
-            Theme.Draw(g, Title, Theme.Semi, Theme.Fg, new Rectangle(0, 0, textWidth, Height));
+            Theme.Draw(g, Title, Theme.Body, Theme.Fg, new Rectangle(left, 0, textWidth, Height));
             return;
         }
         int top = (Height - Px(40)) / 2;
-        Theme.Draw(g, Title, Theme.Semi, Theme.Fg, new Rectangle(0, top, textWidth, Px(22)));
-        Theme.Draw(g, Desc, Theme.Small, Theme.Muted, new Rectangle(0, top + Px(21), textWidth, Px(18)));
+        Theme.Draw(g, Title, Theme.Body, Theme.Fg, new Rectangle(left, top, textWidth, Px(22)));
+        Theme.Draw(g, Desc, Theme.Small, Theme.Muted, new Rectangle(left, top + Px(21), textWidth, Px(18)));
     }
 }
 
@@ -244,7 +278,7 @@ internal sealed class ToggleSwitch : AnimControl
 
     public ToggleSwitch()
     {
-        Size = new Size(Px(46), Px(26));
+        Size = new Size(Px(88), Px(32));
         Cursor = Cursors.Hand;
     }
 
@@ -275,16 +309,28 @@ internal sealed class ToggleSwitch : AnimControl
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = Begin(e);
-        var rect = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
-        using (var path = Theme.Round(rect, rect.Height / 2f))
-        using (var fill = new SolidBrush(Theme.Mix(Color.FromArgb(52, 57, 72), Theme.Accent, Level)))
+        int sw = Px(40);
+        int sh = Px(20);
+        float sx = Width - sw;
+        float sy = (Height - sh) / 2f;
+        var track = new RectangleF(sx + 0.5f, sy + 0.5f, sw - 1f, sh - 1f);
+
+        using (var path = Theme.Round(track, track.Height / 2f))
         {
+            using var fill = new SolidBrush(Theme.Mix(ParentBack, Theme.Accent, Level));
             g.FillPath(fill, path);
+            using var pen = new Pen(Color.FromArgb((int)(255 * (1 - Level)), 160, 160, 160));
+            g.DrawPath(pen, path);
         }
-        float d = Height - Px(8);
-        float x = Px(4) + (Width - d - Px(8)) * (float)Level;
-        using var thumb = new SolidBrush(Theme.Mix(Color.FromArgb(170, 176, 192), Color.White, Level));
-        g.FillEllipse(thumb, x, (Height - d) / 2f, d, d);
+
+        float d = Px(12);
+        float x = sx + Px(4) + (sw - Px(8) - d) * (float)Level;
+        using (var knob = new SolidBrush(Theme.Mix(Color.FromArgb(207, 207, 207), Theme.OnAccent, Level)))
+        {
+            g.FillEllipse(knob, x, sy + (sh - d) / 2f, d, d);
+        }
+
+        Theme.Draw(g, isChecked ? "On" : "Off", Theme.Body, Theme.Fg, new Rectangle(0, 0, Width - sw - Px(12), Height), TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
     }
 }
 
@@ -306,7 +352,7 @@ internal sealed class SliderBar : AnimControl
         Height = Px(24);
     }
 
-    private float Inset => Px(9);
+    private float Inset => Px(11);
 
     public void SetValue(double value, bool raise)
     {
@@ -349,6 +395,7 @@ internal sealed class SliderBar : AnimControl
         if (e.Button != MouseButtons.Left) return;
         dragging = true;
         SetFromX(e.X);
+        Invalidate();
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -362,36 +409,31 @@ internal sealed class SliderBar : AnimControl
         base.OnMouseUp(e);
         dragging = false;
         if (!ClientRectangle.Contains(e.Location)) AnimateTo(0);
+        Invalidate();
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = Begin(e);
         float cy = Height / 2f;
-        float th = Px(6);
+        float th = Px(4);
         var track = new RectangleF(Inset, cy - th / 2f, Width - 2 * Inset, th);
-        using (var path = Theme.Round(track, th / 2f))
-        using (var brush = new SolidBrush(Color.FromArgb(46, 51, 66)))
-        {
-            g.FillPath(brush, path);
-        }
+        FillRound(g, track, th / 2f, Color.FromArgb(118, 118, 118), null);
 
         float x = ThumbX();
         var fillRect = new RectangleF(Inset, cy - th / 2f, Math.Max(th, x - Inset), th);
-        using (var path = Theme.Round(fillRect, th / 2f))
-        using (var brush = new LinearGradientBrush(fillRect, Theme.Accent, Theme.AccentText, LinearGradientMode.Horizontal))
-        {
-            g.FillPath(brush, path);
-        }
+        FillRound(g, fillRect, th / 2f, Theme.Accent, null);
 
-        float r = Px(8) + Px(1.5) * (float)Level;
-        float halo = r + Px(4);
-        using (var haloBrush = new SolidBrush(Color.FromArgb((int)(70 * Level), Theme.Accent)))
+        float outer = Px(10);
+        float inner = dragging ? Px(5) : Px(6) + Px(1) * (float)Level;
+        using (var thumb = new SolidBrush(Color.FromArgb(69, 69, 69)))
+        using (var ring = new Pen(Color.FromArgb(90, 90, 90)))
         {
-            g.FillEllipse(haloBrush, x - halo, cy - halo, halo * 2, halo * 2);
+            g.FillEllipse(thumb, x - outer, cy - outer, outer * 2, outer * 2);
+            g.DrawEllipse(ring, x - outer, cy - outer, outer * 2, outer * 2);
         }
-        using var thumb = new SolidBrush(Color.White);
-        g.FillEllipse(thumb, x - r, cy - r, r * 2, r * 2);
+        using var dot = new SolidBrush(Theme.Accent);
+        g.FillEllipse(dot, x - inner, cy - inner, inner * 2, inner * 2);
     }
 }
 
@@ -406,7 +448,7 @@ internal sealed class SegmentedControl : BufferedControl
     public SegmentedControl()
     {
         Cursor = Cursors.Hand;
-        Height = Px(36);
+        Height = Px(32);
     }
 
     public string[] Items
@@ -440,7 +482,7 @@ internal sealed class SegmentedControl : BufferedControl
 
     private int SegmentWidth(int i)
     {
-        return TextRenderer.MeasureText(items[i], Theme.Body).Width + Px(26);
+        return TextRenderer.MeasureText(items[i], Theme.Body).Width + Px(28);
     }
 
     private int MeasureAll()
@@ -491,27 +533,25 @@ internal sealed class SegmentedControl : BufferedControl
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = Begin(e);
-        using (var path = Theme.Round(new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), Height / 2f))
-        using (var fill = new SolidBrush(Theme.Field))
-        using (var border = new Pen(Theme.Border))
-        {
-            g.FillPath(fill, path);
-            g.DrawPath(border, path);
-        }
+        FillRound(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), Px(4), Theme.Field, Theme.FieldBorder);
 
         int pos = Px(4);
         for (int i = 0; i < items.Length; i++)
         {
             int w = SegmentWidth(i);
-            var seg = new Rectangle(pos, Px(4), w, Height - Px(8));
+            var seg = new Rectangle(pos, Px(3), w, Height - Px(6));
             if (i == selected)
             {
-                using var path = Theme.Round(seg, seg.Height / 2f);
-                using var fill = new SolidBrush(Theme.Accent);
-                g.FillPath(fill, path);
+                FillRound(g, seg, Px(3), Color.FromArgb(74, 74, 74), null);
+                var pill = new RectangleF(seg.X + (seg.Width - Px(16)) / 2f, seg.Bottom - Px(4), Px(16), Px(3));
+                FillRound(g, pill, Px(1.5), Theme.Accent, null);
             }
-            Color text = i == selected ? Color.White : (i == hover ? Theme.Fg : Theme.Muted);
-            Theme.Draw(g, items[i], Theme.Body, text, seg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            else if (i == hover)
+            {
+                FillRound(g, seg, Px(3), Theme.FieldHover, null);
+            }
+            Color text = i == selected || i == hover ? Theme.Fg : Theme.Muted;
+            Theme.Draw(g, items[i], Theme.Body, text, new Rectangle(seg.X, seg.Y, seg.Width, seg.Height - Px(2)), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             pos += w;
         }
     }
@@ -521,13 +561,14 @@ internal sealed class SelectBox : BufferedControl
 {
     private string[] items = Array.Empty<string>();
     private int selected;
+    private bool hovering;
 
     public event Action? SelectedChanged;
 
     public SelectBox()
     {
         Cursor = Cursors.Hand;
-        Size = new Size(Px(250), Px(36));
+        Size = new Size(Px(250), Px(32));
     }
 
     public string[] Items
@@ -558,6 +599,20 @@ internal sealed class SelectBox : BufferedControl
         Invalidate();
     }
 
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        hovering = true;
+        Invalidate();
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        hovering = false;
+        Invalidate();
+    }
+
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
@@ -568,32 +623,26 @@ internal sealed class SelectBox : BufferedControl
         {
             int index = i;
             var item = new ToolStripMenuItem(items[i]);
-            if (i == selected) item.Font = new Font(Theme.Body, FontStyle.Bold);
+            if (i == selected) item.Font = new Font(Theme.Semi, FontStyle.Regular);
             item.Click += (s, a) => SelectedIndex = index;
             menu.Items.Add(item);
         }
         menu.MinimumSize = new Size(Width, 0);
         menu.Closed += (s, a) => BeginInvoke(new Action(menu.Dispose));
-        menu.Show(this, new Point(0, Height + Px(4)));
+        menu.Show(this, new Point(0, Height + Px(2)));
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = Begin(e);
-        using (var path = Theme.Round(new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), Px(10)))
-        using (var fill = new SolidBrush(Theme.Field))
-        using (var border = new Pen(Theme.Border))
-        {
-            g.FillPath(fill, path);
-            g.DrawPath(border, path);
-        }
+        FillRound(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), Px(4), hovering ? Theme.FieldHover : Theme.Field, Theme.FieldBorder);
 
         string text = selected >= 0 && selected < items.Length ? items[selected] : "";
-        Theme.Draw(g, text, Theme.Body, Theme.Fg, new Rectangle(Px(14), 0, Width - Px(44), Height));
+        Theme.Draw(g, text, Theme.Body, Theme.Fg, new Rectangle(Px(12), 0, Width - Px(40), Height));
 
-        float cx = Width - Px(20);
+        float cx = Width - Px(18);
         float cy = Height / 2f;
-        using var pen = new Pen(Theme.Muted, Px(1.6)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        using var pen = new Pen(Theme.Muted, Math.Max(1.2f, Theme.Pxf(1.3))) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
         g.DrawLines(pen, new[] { new PointF(cx - Px(4), cy - Px(2)), new PointF(cx, cy + Px(2)), new PointF(cx + Px(4), cy - Px(2)) });
     }
 }
@@ -608,15 +657,20 @@ internal sealed class InputBox : BufferedControl
 
     public InputBox()
     {
-        Size = new Size(Px(200), Px(36));
+        Size = new Size(Px(200), Px(32));
         box.BorderStyle = BorderStyle.None;
         box.BackColor = Theme.Field;
         box.ForeColor = Theme.Fg;
         box.Font = Theme.Body;
         box.MaxLength = 64;
-        box.Enter += (s, e) => Invalidate();
+        box.Enter += (s, e) =>
+        {
+            box.BackColor = Theme.FieldFocus;
+            Invalidate();
+        };
         box.Leave += (s, e) =>
         {
+            box.BackColor = Theme.Field;
             Invalidate();
             Committed?.Invoke();
         };
@@ -645,7 +699,7 @@ internal sealed class InputBox : BufferedControl
     private void LayoutBox()
     {
         int h = box.PreferredHeight;
-        box.SetBounds(Px(12), (Height - h) / 2, Math.Max(10, Width - Px(24)), h);
+        box.SetBounds(Px(10), (Height - h) / 2, Math.Max(10, Width - Px(20)), h);
     }
 
     protected override void OnResize(EventArgs e)
@@ -657,11 +711,10 @@ internal sealed class InputBox : BufferedControl
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = Begin(e);
-        using var path = Theme.Round(new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), Px(10));
-        using var fill = new SolidBrush(Theme.Field);
-        using var border = new Pen(box.Focused ? Theme.Accent : Theme.Border);
-        g.FillPath(fill, path);
-        g.DrawPath(border, path);
+        bool focused = box.Focused;
+        FillRound(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), Px(4), focused ? Theme.FieldFocus : Theme.Field, Theme.FieldBorder);
+        using var line = new Pen(focused ? Theme.Accent : Color.FromArgb(140, 140, 140), focused ? Px(2) : 1f);
+        g.DrawLine(line, Px(4), Height - (focused ? 1.5f : 1f), Width - Px(4), Height - (focused ? 1.5f : 1f));
     }
 }
 
@@ -676,7 +729,7 @@ internal sealed class HotkeyBox : BufferedControl
         SetStyle(ControlStyles.Selectable, true);
         TabStop = true;
         Cursor = Cursors.Hand;
-        Size = new Size(Px(190), Px(36));
+        Size = new Size(Px(190), Px(32));
     }
 
     public string Value
@@ -740,12 +793,10 @@ internal sealed class HotkeyBox : BufferedControl
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = Begin(e);
-        using (var path = Theme.Round(new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), Px(10)))
-        using (var fill = new SolidBrush(Theme.Field))
-        using (var border = new Pen(Focused ? Theme.Accent : Theme.Border))
+        FillRound(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), Px(4), Focused ? Theme.FieldFocus : Theme.Field, Theme.FieldBorder);
+        using (var line = new Pen(Focused ? Theme.Accent : Color.FromArgb(140, 140, 140), Focused ? Px(2) : 1f))
         {
-            g.FillPath(fill, path);
-            g.DrawPath(border, path);
+            g.DrawLine(line, Px(4), Height - (Focused ? 1.5f : 1f), Width - Px(4), Height - (Focused ? 1.5f : 1f));
         }
 
         string text;
@@ -760,7 +811,7 @@ internal sealed class HotkeyBox : BufferedControl
             text = current.Length > 0 ? current : "Not set";
             color = current.Length > 0 ? Theme.Fg : Theme.Dim;
         }
-        Theme.Draw(g, text, Theme.Body, color, new Rectangle(Px(14), 0, Width - Px(28), Height));
+        Theme.Draw(g, text, Theme.Body, color, new Rectangle(Px(12), 0, Width - Px(24), Height));
     }
 }
 
@@ -779,7 +830,7 @@ internal sealed class PillButton : AnimControl
     public PillButton()
     {
         Cursor = Cursors.Hand;
-        Height = Px(38);
+        Height = Px(32);
     }
 
     protected override void OnMouseEnter(EventArgs e)
@@ -804,41 +855,29 @@ internal sealed class PillButton : AnimControl
     {
         var g = Begin(e);
         Color fill;
-        Color border;
+        Color? border;
         Color text;
-        switch (Kind)
+        if (Kind == ButtonKind.Primary)
         {
-            case ButtonKind.Primary:
-                fill = Theme.Mix(Theme.Accent, Color.White, 0.14 * Level);
-                border = fill;
-                text = Color.White;
-                break;
-            case ButtonKind.Danger:
-                fill = Theme.Mix(Color.FromArgb(54, 28, 34), Color.FromArgb(82, 34, 44), Level);
-                border = Color.FromArgb(96, 44, 54);
-                text = Theme.Bad;
-                break;
-            default:
-                fill = Theme.Mix(Color.FromArgb(30, 34, 45), Theme.Hover, Level);
-                border = Theme.Border;
-                text = Theme.Fg;
-                break;
+            fill = Theme.Mix(Theme.Accent, Theme.Bg, 0.12 * Level);
+            border = null;
+            text = Theme.OnAccent;
+        }
+        else
+        {
+            fill = Theme.Mix(Theme.Field, Theme.FieldHover, Level);
+            border = Theme.FieldBorder;
+            text = Kind == ButtonKind.Danger ? Theme.Bad : Theme.Fg;
         }
         if (!Enabled)
         {
-            fill = Theme.Field;
+            fill = Theme.Card;
             border = Theme.Border;
-            text = Theme.Dim;
+            text = Theme.Disabled;
         }
 
-        using (var path = Theme.Round(new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), Height / 2f))
-        using (var brush = new SolidBrush(fill))
-        using (var pen = new Pen(border))
-        {
-            g.FillPath(brush, path);
-            g.DrawPath(pen, path);
-        }
-        Theme.Draw(g, Label, Theme.Semi, text, new Rectangle(0, 0, Width, Height), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        FillRound(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), Px(4), fill, border);
+        Theme.Draw(g, Label, Theme.Body, text, new Rectangle(0, 0, Width, Height), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
 }
 
@@ -867,18 +906,20 @@ internal sealed class ScrollPage : Panel
     {
         if (busy) return;
         busy = true;
-        int pad = Theme.Px(28);
-        int gap = Theme.Px(16);
-        int y = pad;
+        int padX = Theme.Px(36);
+        int padTop = Theme.Px(20);
+        int gap = Theme.Px(20);
+        int y = padTop;
         int offset = AutoScrollPosition.Y;
-        int width = Math.Max(Theme.Px(320), ClientSize.Width - pad * 2);
+        int width = Math.Clamp(ClientSize.Width - padX * 2, Theme.Px(320), Theme.Px(1100));
         foreach (var c in items)
         {
             if (!c.Visible) continue;
-            c.SetBounds(pad, y + offset, width, c.Height);
-            y += c.Height + gap;
+            int gapAfter = c is PageHeader ? Theme.Px(4) : gap;
+            c.SetBounds(padX, y + offset, width, c.Height);
+            y += c.Height + gapAfter;
         }
-        AutoScrollMinSize = new Size(0, y + pad - gap);
+        AutoScrollMinSize = new Size(0, y + Theme.Px(12));
         busy = false;
     }
 

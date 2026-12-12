@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace Chromalamp;
 
@@ -8,28 +9,35 @@ internal static class Theme
 {
     public static readonly float Scale = ComputeScale();
 
-    public static readonly Color Bg = Color.FromArgb(13, 14, 19);
-    public static readonly Color Rail = Color.FromArgb(17, 19, 25);
-    public static readonly Color Card = Color.FromArgb(23, 26, 34);
-    public static readonly Color Field = Color.FromArgb(15, 17, 23);
-    public static readonly Color Border = Color.FromArgb(38, 42, 54);
-    public static readonly Color Hover = Color.FromArgb(34, 38, 50);
-    public static readonly Color Fg = Color.FromArgb(236, 238, 244);
-    public static readonly Color Muted = Color.FromArgb(140, 146, 164);
-    public static readonly Color Dim = Color.FromArgb(92, 98, 116);
-    public static readonly Color Accent = Color.FromArgb(124, 92, 255);
-    public static readonly Color AccentText = Color.FromArgb(176, 158, 255);
-    public static readonly Color Good = Color.FromArgb(74, 222, 128);
-    public static readonly Color Warn = Color.FromArgb(250, 204, 21);
-    public static readonly Color Bad = Color.FromArgb(248, 113, 113);
+    public static readonly Color Bg = Color.FromArgb(32, 32, 32);
+    public static readonly Color Rail = Color.FromArgb(32, 32, 32);
+    public static readonly Color Card = Color.FromArgb(43, 43, 43);
+    public static readonly Color Border = Color.FromArgb(54, 54, 54);
+    public static readonly Color Field = Color.FromArgb(52, 52, 52);
+    public static readonly Color FieldHover = Color.FromArgb(58, 58, 58);
+    public static readonly Color FieldFocus = Color.FromArgb(30, 30, 30);
+    public static readonly Color FieldBorder = Color.FromArgb(68, 68, 68);
+    public static readonly Color Hover = Color.FromArgb(50, 50, 50);
+    public static readonly Color Selected = Color.FromArgb(46, 46, 46);
+    public static readonly Color Flyout = Color.FromArgb(44, 44, 44);
+    public static readonly Color Fg = Color.FromArgb(255, 255, 255);
+    public static readonly Color Muted = Color.FromArgb(197, 197, 197);
+    public static readonly Color Dim = Color.FromArgb(157, 157, 157);
+    public static readonly Color Disabled = Color.FromArgb(110, 110, 110);
+    public static readonly Color Good = Color.FromArgb(108, 203, 95);
+    public static readonly Color Warn = Color.FromArgb(252, 225, 0);
+    public static readonly Color Bad = Color.FromArgb(255, 153, 164);
+    public static readonly Color Accent = ReadAccent();
+    public static readonly Color AccentText = Mix(Accent, Color.White, 0.2);
+    public static readonly Color OnAccent = Luminance(Accent) > 0.45 ? Color.Black : Color.White;
 
-    public static readonly Font Body = new("Segoe UI", 9.5f);
-    public static readonly Font Small = new("Segoe UI", 8.5f);
-    public static readonly Font Semi = new("Segoe UI Semibold", 10f);
-    public static readonly Font H2 = new("Segoe UI Semibold", 11.5f);
-    public static readonly Font H1 = new("Segoe UI Semibold", 19f);
-    public static readonly Font Huge = new("Segoe UI Semibold", 24f);
-    public static readonly Font Mono = new("Consolas", 9f);
+    public static readonly string BodyFamily = PickFamily();
+    public static readonly Font Body = new(BodyFamily, 10.5f);
+    public static readonly Font Small = new(BodyFamily, 9f);
+    public static readonly Font Semi = new("Segoe UI Semibold", 10.5f);
+    public static readonly Font H2 = new("Segoe UI Semibold", 15f);
+    public static readonly Font H1 = new("Segoe UI Semibold", 21f);
+    public static readonly Font Mono = new("Consolas", 9.5f);
 
     private static float ComputeScale()
     {
@@ -44,9 +52,51 @@ internal static class Theme
         return 1f;
     }
 
+    private static string PickFamily()
+    {
+        try
+        {
+            foreach (var family in FontFamily.Families)
+            {
+                if (family.Name == "Segoe UI Variable Text") return family.Name;
+            }
+        }
+        catch
+        {
+        }
+        return "Segoe UI";
+    }
+
+    private static Color ReadAccent()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM");
+            if (key?.GetValue("AccentColor") is int value)
+            {
+                var raw = Color.FromArgb(value & 0xFF, (value >> 8) & 0xFF, (value >> 16) & 0xFF);
+                return Mix(raw, Color.White, 0.3);
+            }
+        }
+        catch
+        {
+        }
+        return Color.FromArgb(96, 205, 255);
+    }
+
+    public static double Luminance(Color c)
+    {
+        return (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0;
+    }
+
     public static int Px(double value)
     {
         return (int)Math.Round(value * Scale);
+    }
+
+    public static float Pxf(double value)
+    {
+        return (float)(value * Scale);
     }
 
     public static Color Mix(Color a, Color b, double t)
@@ -56,11 +106,6 @@ internal static class Theme
             (int)Math.Round(a.R + (b.R - a.R) * t),
             (int)Math.Round(a.G + (b.G - a.G) * t),
             (int)Math.Round(a.B + (b.B - a.B) * t));
-    }
-
-    public static Color Lerp(Color a, Color b, double t)
-    {
-        return Mix(a, b, t);
     }
 
     public static GraphicsPath Round(RectangleF rect, float radius)
@@ -96,7 +141,7 @@ internal static class Theme
     public static void StyleMenu(ToolStripDropDown menu)
     {
         menu.Renderer = new DarkRenderer();
-        menu.BackColor = Card;
+        menu.BackColor = Flyout;
         menu.ForeColor = Fg;
         menu.Font = Body;
         if (menu is ToolStripDropDownMenu dropDown) dropDown.ShowImageMargin = false;
@@ -105,19 +150,19 @@ internal static class Theme
 
 internal sealed class DarkColors : ProfessionalColorTable
 {
-    public override Color ToolStripDropDownBackground => Theme.Card;
-    public override Color ImageMarginGradientBegin => Theme.Card;
-    public override Color ImageMarginGradientMiddle => Theme.Card;
-    public override Color ImageMarginGradientEnd => Theme.Card;
-    public override Color MenuBorder => Theme.Border;
-    public override Color MenuItemBorder => Theme.Hover;
-    public override Color MenuItemSelected => Theme.Hover;
-    public override Color MenuItemSelectedGradientBegin => Theme.Hover;
-    public override Color MenuItemSelectedGradientEnd => Theme.Hover;
-    public override Color MenuItemPressedGradientBegin => Theme.Hover;
-    public override Color MenuItemPressedGradientEnd => Theme.Hover;
-    public override Color SeparatorDark => Theme.Border;
-    public override Color SeparatorLight => Theme.Border;
+    public override Color ToolStripDropDownBackground => Theme.Flyout;
+    public override Color ImageMarginGradientBegin => Theme.Flyout;
+    public override Color ImageMarginGradientMiddle => Theme.Flyout;
+    public override Color ImageMarginGradientEnd => Theme.Flyout;
+    public override Color MenuBorder => Theme.FieldBorder;
+    public override Color MenuItemBorder => Theme.FieldHover;
+    public override Color MenuItemSelected => Theme.FieldHover;
+    public override Color MenuItemSelectedGradientBegin => Theme.FieldHover;
+    public override Color MenuItemSelectedGradientEnd => Theme.FieldHover;
+    public override Color MenuItemPressedGradientBegin => Theme.FieldHover;
+    public override Color MenuItemPressedGradientEnd => Theme.FieldHover;
+    public override Color SeparatorDark => Theme.FieldBorder;
+    public override Color SeparatorLight => Theme.FieldBorder;
 }
 
 internal sealed class DarkRenderer : ToolStripProfessionalRenderer
@@ -129,7 +174,7 @@ internal sealed class DarkRenderer : ToolStripProfessionalRenderer
 
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
     {
-        e.TextColor = e.Item.Enabled ? Theme.Fg : Theme.Dim;
+        e.TextColor = e.Item.Enabled ? Theme.Fg : Theme.Disabled;
         base.OnRenderItemText(e);
     }
 

@@ -31,12 +31,12 @@ internal sealed partial class MainForm
 
     private static Card NewCard(string title, string subtitle = "")
     {
-        return new Card { Title = title, Subtitle = subtitle };
+        return new Card { Title = title, Subtitle = subtitle, Grouped = true, BackColor = Theme.Bg };
     }
 
     private static Control ButtonRow(params PillButton[] buttons)
     {
-        var panel = new Panel { BackColor = Theme.Card, Height = Theme.Px(40) };
+        var panel = new Panel { BackColor = Theme.Bg, Height = Theme.Px(34) };
         int x = 0;
         foreach (var b in buttons)
         {
@@ -68,7 +68,7 @@ internal sealed partial class MainForm
         };
         refreshers.Add(Pull);
         Pull();
-        card.Add(row, 76);
+        card.Add(row, 86);
     }
 
     private void AddToggle(Card card, string title, string desc, Func<bool> get, Action<bool> set, Action? after = null)
@@ -84,7 +84,7 @@ internal sealed partial class MainForm
         };
         refreshers.Add(() => toggle.SetSilently(get()));
         toggle.SetSilently(get());
-        card.Add(row, 60);
+        card.Add(row, 66);
     }
 
     private void AddSegment(Card card, string title, string desc, string[] items, Func<int> get, Action<int> set)
@@ -99,7 +99,7 @@ internal sealed partial class MainForm
         };
         refreshers.Add(() => segment.SetSelectedSilently(get()));
         segment.SetSelectedSilently(get());
-        card.Add(row, 64);
+        card.Add(row, 68);
     }
 
     private void AddSelect(Card card, string title, string desc, string[] items, Func<int> get, Action<int> set)
@@ -114,7 +114,7 @@ internal sealed partial class MainForm
         };
         refreshers.Add(() => select.SetSelectedSilently(get()));
         select.SetSelectedSilently(get());
-        card.Add(row, 64);
+        card.Add(row, 68);
     }
 
     private void AddHotkey(Card card, string title, string desc, Func<string> get, Action<string> set)
@@ -129,12 +129,13 @@ internal sealed partial class MainForm
         };
         refreshers.Add(() => box.Value = get());
         box.Value = get();
-        card.Add(row, 64);
+        card.Add(row, 68);
     }
 
     private void BuildDashboard()
     {
         var page = new ScrollPage();
+        page.Add(new PageHeader { Title = "Dashboard" });
 
         hero = new HeroCard();
         btnToggle = Btn("Start", 120, ButtonKind.Primary);
@@ -188,6 +189,7 @@ internal sealed partial class MainForm
     private void BuildSyncPage()
     {
         var page = new ScrollPage();
+        page.Add(new PageHeader { Title = "Sync" });
 
         var source = NewCard("Source", "What gets captured and how it turns into a color");
         AddSegment(source, "Sync mode", "SYNC_MODE · Auto switches between color and white on its own",
@@ -206,7 +208,7 @@ internal sealed partial class MainForm
             Commit();
         };
         refreshers.Add(() => monitorSelect.SetSelectedSilently(settings.Monitor == -1 ? 0 : Math.Clamp(Math.Max(1, settings.Monitor), 1, Math.Max(1, monitorList.Count))));
-        source.Add(monitorRow, 64);
+        source.Add(monitorRow, 68);
         RebuildMonitorItems();
 
         AddToggle(source, "Ignore black bars", "IGNORE_BLACK_BARS · Skip letterbox bars when averaging the screen",
@@ -224,7 +226,7 @@ internal sealed partial class MainForm
             RefreshAll();
             Commit();
         };
-        source.Add(new SettingRow { Title = "Presets", Desc = "Quick starting points for the sliders below", Inner = presets }, 64);
+        source.Add(new SettingRow { Title = "Presets", Desc = "Quick starting points for the sliders below", Inner = presets }, 68);
         page.Add(source);
 
         var response = NewCard("Color response", "How quickly and how vividly the lamp follows the screen");
@@ -270,6 +272,7 @@ internal sealed partial class MainForm
     private void BuildLampPage()
     {
         var page = new ScrollPage();
+        page.Add(new PageHeader { Title = "Lamp" });
 
         connectionCard = NewCard("Connection", "Your WiZ lamp talks over UDP on your local network");
 
@@ -279,7 +282,7 @@ internal sealed partial class MainForm
         {
             if (!ipBox.ContainsFocus) ipBox.Text = settings.LampIp;
         });
-        connectionCard.Add(new SettingRow { Title = "Lamp IP address", Desc = "LAMP_IP · Shown in the WiZ app, or use Scan below", Inner = ipBox }, 64);
+        connectionCard.Add(new SettingRow { Title = "Lamp IP address", Desc = "LAMP_IP · Shown in the WiZ app, or use Scan below", Inner = ipBox }, 68);
 
         portBox = new InputBox { Text = settings.LampPort.ToString(CultureInfo.InvariantCulture), DigitsOnly = true, Width = Theme.Px(120) };
         portBox.Committed += CommitPort;
@@ -287,12 +290,12 @@ internal sealed partial class MainForm
         {
             if (!portBox.ContainsFocus) portBox.Text = settings.LampPort.ToString(CultureInfo.InvariantCulture);
         });
-        connectionCard.Add(new SettingRow { Title = "Port", Desc = "LAMP_PORT · WiZ lamps use 38899", Inner = portBox }, 64);
+        connectionCard.Add(new SettingRow { Title = "Port", Desc = "LAMP_PORT · WiZ lamps use 38899", Inner = portBox }, 68);
 
         scanButton = Btn("Scan network", 150);
         scanButton.Click += async (s, e) => await ScanAsync();
         scanRow = new SettingRow { Title = "Find lamps", Desc = "Looks for WiZ lamps on your network", Inner = scanButton };
-        connectionCard.Add(scanRow, 64);
+        connectionCard.Add(scanRow, 68);
 
         lampList = new LampList { Visible = false, Current = settings.LampIp };
         lampList.Picked += ip =>
@@ -319,14 +322,14 @@ internal sealed partial class MainForm
 
         var status = NewCard("Lamp status", "Live details reported by the lamp");
         lampInfo = new InfoRows();
-        status.Add(lampInfo, 180);
+        status.Add(lampInfo, 196);
         var test = Btn("Test lamp", 120);
         var power = Btn("Toggle power", 140);
         var refresh = Btn("Refresh", 110);
         test.Click += async (s, e) => await engine.TestAsync();
         power.Click += (s, e) => engine.TogglePower();
         refresh.Click += (s, e) => engine.Lamp.RequestPilot();
-        status.Add(ButtonRow(test, power, refresh), 44);
+        status.Add(ButtonRow(test, power, refresh), 40);
         page.Add(status);
 
         AddPage(page);
@@ -379,7 +382,7 @@ internal sealed partial class MainForm
             lampList.Current = settings.LampIp;
             bool any = found.Count > 0;
             lampList.Visible = any;
-            connectionCard.SetRowHeight(lampList, any ? found.Count * 44 + 4 : 4);
+            connectionCard.SetRowHeight(lampList, any ? found.Count * 52 + 4 : 4);
             lampList.Invalidate();
             scanRow.Desc = any
                 ? $"Found {found.Count} lamp(s). Click one to use it"
@@ -404,6 +407,7 @@ internal sealed partial class MainForm
     private void BuildGeneralPage()
     {
         var page = new ScrollPage();
+        page.Add(new PageHeader { Title = "General" });
 
         var startup = NewCard("Startup", "How Chromalamp starts and stays out of your way");
         AddToggle(startup, "Start with Windows", "START_WITH_WINDOWS · Launches quietly in the tray when you sign in",
@@ -443,7 +447,7 @@ internal sealed partial class MainForm
         openFolder.Click += (s, e) => OpenPath(SettingsStore.Dir, true);
         openLog.Click += (s, e) => OpenPath(Log.FilePath, false);
         reset.Click += (s, e) => ResetSettings();
-        data.Add(ButtonRow(openFolder, openLog, reset), 44);
+        data.Add(ButtonRow(openFolder, openLog, reset), 40);
         page.Add(data);
 
         AddPage(page);
@@ -486,7 +490,7 @@ internal sealed partial class MainForm
         var page = new Panel
         {
             BackColor = Theme.Bg,
-            Padding = new Padding(Theme.Px(28), Theme.Px(24), Theme.Px(28), Theme.Px(28))
+            Padding = new Padding(Theme.Px(36), Theme.Px(20), Theme.Px(36), Theme.Px(28))
         };
 
         var listHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Border, Padding = new Padding(1) };

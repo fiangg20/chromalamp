@@ -28,10 +28,10 @@ internal sealed class Settings
     [JsonPropertyName("LAMP_IP")] public string LampIp { get; set; } = "192.168.1.4";
     [JsonPropertyName("LAMP_PORT")] public int LampPort { get; set; } = 38899;
     [JsonPropertyName("SEND_INTERVAL_MS")] public int SendIntervalMs { get; set; } = 100;
-    [JsonPropertyName("CAPTURE_INTERVAL_MS")] public int CaptureIntervalMs { get; set; } = 50;
+    [JsonPropertyName("CAPTURE_INTERVAL_MS")] public int CaptureIntervalMs { get; set; } = 118;
     [JsonPropertyName("SMOOTHING")] public double Smoothing { get; set; } = 0.3;
     [JsonPropertyName("SATURATION_BOOST")] public double SaturationBoost { get; set; } = 1.3;
-    [JsonPropertyName("MIN_DIMMING")] public int MinDimming { get; set; } = 10;
+    [JsonPropertyName("MIN_DIMMING")] public int MinDimming { get; set; } = 50;
     [JsonPropertyName("MAX_DIMMING")] public int MaxDimming { get; set; } = 100;
     [JsonPropertyName("COLOR_THRESHOLD")] public int ColorThreshold { get; set; } = 4;
     [JsonPropertyName("DIMMING_THRESHOLD")] public int DimmingThreshold { get; set; } = 3;
@@ -130,7 +130,7 @@ internal static class Presets
                 s.Smoothing = 0.55;
                 s.SaturationBoost = 1.45;
                 s.SendIntervalMs = 80;
-                s.CaptureIntervalMs = 33;
+                s.CaptureIntervalMs = 66;
                 s.ColorThreshold = 3;
                 break;
             case 3:

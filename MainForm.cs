@@ -125,6 +125,11 @@ internal sealed partial class MainForm : Form
         {
             Native.DwmSetWindowAttribute(Handle, 19, ref on, sizeof(int));
         }
+        int caption = Theme.Bg.R | (Theme.Bg.G << 8) | (Theme.Bg.B << 16);
+        int captionText = 0x00FFFFFF;
+        Native.DwmSetWindowAttribute(Handle, 35, ref caption, sizeof(int));
+        Native.DwmSetWindowAttribute(Handle, 34, ref caption, sizeof(int));
+        Native.DwmSetWindowAttribute(Handle, 36, ref captionText, sizeof(int));
         RegisterHotkeys();
     }
 
@@ -194,7 +199,7 @@ internal sealed partial class MainForm : Form
 
     private void BuildShell()
     {
-        var rail = new Panel { Dock = DockStyle.Left, Width = Theme.Px(228), BackColor = Theme.Rail };
+        var rail = new Panel { Dock = DockStyle.Left, Width = Theme.Px(244), BackColor = Theme.Rail };
         var navPanel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Rail };
         var footerHost = new Panel { Dock = DockStyle.Bottom, Height = Theme.Px(110), BackColor = Theme.Rail, Padding = new Padding(Theme.Px(14), Theme.Px(10), Theme.Px(14), Theme.Px(14)) };
         var header = new RailHeader { Dock = DockStyle.Top, AppIcon = Icon };
@@ -227,11 +232,11 @@ internal sealed partial class MainForm : Form
 
     private void LayoutNav(Panel panel)
     {
-        int y = Theme.Px(10);
+        int y = Theme.Px(8);
         foreach (var item in navItems)
         {
-            item.SetBounds(Theme.Px(14), y, Math.Max(Theme.Px(80), panel.Width - Theme.Px(28)), Theme.Px(42));
-            y += Theme.Px(48);
+            item.SetBounds(Theme.Px(10), y, Math.Max(Theme.Px(80), panel.Width - Theme.Px(20)), Theme.Px(40));
+            y += Theme.Px(44);
         }
     }
 
