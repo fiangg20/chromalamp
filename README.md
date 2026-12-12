@@ -1,6 +1,6 @@
 # Chromalamp
 
-Matches your Philips WiZ lamp to your live screen colors. Tray app for Windows with auto-start, hotkeys, a live dashboard and a settings page.
+Matches your Philips WiZ lamp to your live screen colors. Tray app for Windows with auto-start, hotkeys, a live dashboard, manual color control while paused, and a settings page.
 
 Settings are saved in `%AppData%\Chromalamp\settings.json` with the same keys as the Node.js script (LAMP_IP, SMOOTHING, SATURATION_BOOST and so on). The activity log is in `%AppData%\Chromalamp\latest.log`.
 

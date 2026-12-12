@@ -9,6 +9,7 @@ internal sealed class NavItem : AnimControl
     private bool selected;
 
     public string Label { get; set; } = "";
+    public string Glyph { get; set; } = "";
     public int IconKind { get; set; }
 
     public bool Selected
@@ -53,7 +54,14 @@ internal sealed class NavItem : AnimControl
         }
 
         float size = Px(16);
-        DrawIcon(g, IconKind, new RectangleF(Px(14), (Height - size) / 2f, size, size), Theme.Fg);
+        if (Theme.Icons != null && Glyph.Length > 0)
+        {
+            Theme.Draw(g, Glyph, Theme.Icons, Theme.Fg, new Rectangle(Px(12), 0, Px(24), Height), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+        else
+        {
+            DrawIcon(g, IconKind, new RectangleF(Px(14), (Height - size) / 2f, size, size), Theme.Fg);
+        }
         Theme.Draw(g, Label, Theme.Body, Theme.Fg, new Rectangle(Px(42), 0, Width - Px(50), Height));
     }
 
@@ -167,8 +175,6 @@ internal sealed class RailFooter : BufferedControl
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = Begin(e);
-        FillRound(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), Px(8), Theme.Selected, Theme.Border);
-
         Color dot = !Online ? Theme.Bad : (Active ? Theme.Good : Theme.Warn);
         string state = !Online ? "Lamp not found" : (Active ? "Syncing" : "Paused");
         float d = Px(8);
@@ -182,38 +188,16 @@ internal sealed class RailFooter : BufferedControl
     }
 }
 
-internal sealed class HeroCard : Card
+internal sealed class PaletteRow : BufferedControl
 {
-    public string Status { get; set; } = "";
-    public string StatusSub { get; set; } = "";
-    public Color StatusColor { get; set; } = Theme.Muted;
-    public Color ScreenColor { get; set; } = Color.FromArgb(20, 22, 30);
-    public Color LampColor { get; set; } = Color.FromArgb(20, 22, 30);
-    public string ScreenDetail { get; set; } = "";
-    public string LampDetail { get; set; } = "";
-    public string ModeText { get; set; } = "";
-    public int Dimming { get; set; }
-    public bool Dark { get; set; }
-    public bool Placeholder { get; set; }
-    public List<Control> Buttons { get; } = new();
+    public double[] Weights { get; set; } = new double[Analyzer.Buckets];
+    public Color[] Colors { get; set; } = new Color[Analyzer.Buckets];
+    public int Dominant { get; set; } = -1;
+    public bool Empty { get; set; } = true;
 
-    public HeroCard()
+    public PaletteRow()
     {
-        AutoHeight = false;
-        Height = Px(310);
-    }
-
-    protected override void OnResize(EventArgs e)
-    {
-        base.OnResize(e);
-        int x = Width - Pad;
-        for (int i = Buttons.Count - 1; i >= 0; i--)
-        {
-            var b = Buttons[i];
-            x -= b.Width;
-            b.Location = new Point(x, Px(22));
-            x -= Px(8);
-        }
+        BackColor = Theme.Card;
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -221,201 +205,37 @@ internal sealed class HeroCard : Card
         var g = Begin(e);
         FillRound(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), Px(8), BackColor, Theme.Border);
 
-        float dotSize = Px(10);
-        using (var dot = new SolidBrush(StatusColor))
-        {
-            g.FillEllipse(dot, Pad, Px(34), dotSize, dotSize);
-        }
-        Theme.Draw(g, Status, Theme.H2, Theme.Fg, new Rectangle(Pad + Px(20), Px(20), Width / 2, Px(34)));
-        Theme.Draw(g, StatusSub, Theme.Small, Theme.Muted, new Rectangle(Pad + Px(20), Px(54), Width - Pad * 2, Px(20)));
-
-        int orb = Px(104);
-        int cy = Px(100) + orb / 2 + Px(8);
-        int leftX = (int)(Width * 0.22);
-        int rightX = (int)(Width * 0.78);
-        DrawOrb(g, leftX, cy, orb, ScreenColor, "Your screen", ScreenDetail);
-        DrawOrb(g, rightX, cy, orb, LampColor, "Your lamp", LampDetail);
-
-        int midLeft = leftX + orb / 2 + Px(26);
-        int midRight = rightX - orb / 2 - Px(26);
-        if (midRight - midLeft > Px(120))
-        {
-            using var linePen = new Pen(Color.FromArgb(90, 90, 90), Px(2)) { DashStyle = DashStyle.Dash, EndCap = LineCap.ArrowAnchor };
-            g.DrawLine(linePen, midLeft, cy - Px(18), midRight, cy - Px(18));
-
-            int w = midRight - midLeft;
-            string modeText = Placeholder ? "Waiting" : ModeText;
-            Theme.Draw(g, modeText, Theme.Semi, Theme.AccentText, new Rectangle(midLeft, cy - Px(10), w, Px(22)), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-
-            var barRect = new RectangleF(midLeft + w * 0.15f, cy + Px(22), w * 0.7f, Px(4));
-            FillRound(g, barRect, Px(2), Color.FromArgb(118, 118, 118), null);
-            float fillW = Math.Max(Px(4), barRect.Width * Math.Clamp(Dimming, 0, 100) / 100f);
-            FillRound(g, new RectangleF(barRect.X, barRect.Y, fillW, barRect.Height), Px(2), Theme.Accent, null);
-            Theme.Draw(g, Placeholder ? "" : $"Brightness {Dimming}%", Theme.Small, Theme.Muted, new Rectangle(midLeft, cy + Px(32), w, Px(20)), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        }
-
-        if (Dark)
-        {
-            Theme.Draw(g, "Live preview is off in settings. The lamp keeps syncing.", Theme.Small, Theme.Dim, new Rectangle(Pad, Height - Px(32), Width - Pad * 2, Px(20)), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        }
-    }
-
-    private void DrawOrb(Graphics g, int cx, int cy, int diameter, Color color, string caption, string detail)
-    {
-        float glow = diameter * 1.7f;
-        var glowRect = new RectangleF(cx - glow / 2f, cy - glow / 2f, glow, glow);
-        using (var path = new GraphicsPath())
-        {
-            path.AddEllipse(glowRect);
-            using var brush = new PathGradientBrush(path)
-            {
-                CenterColor = Color.FromArgb(Dark || Placeholder ? 24 : 90, color),
-                SurroundColors = new[] { Color.FromArgb(0, color) }
-            };
-            g.FillPath(brush, path);
-        }
-
-        var rect = new RectangleF(cx - diameter / 2f, cy - diameter / 2f, diameter, diameter);
-        using (var fill = new SolidBrush(color))
-        {
-            g.FillEllipse(fill, rect);
-        }
-        using (var ring = new Pen(Color.FromArgb(70, 255, 255, 255), Math.Max(1f, Theme.Pxf(1.2))))
-        {
-            g.DrawEllipse(ring, rect);
-        }
-
-        int textY = (int)rect.Bottom + Px(12);
-        Theme.Draw(g, caption, Theme.Semi, Theme.Fg, new Rectangle(cx - Px(120), textY, Px(240), Px(22)), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        Theme.Draw(g, detail, Theme.Small, Theme.Muted, new Rectangle(cx - Px(130), textY + Px(22), Px(260), Px(20)), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-    }
-}
-
-internal sealed class PaletteStrip : BufferedControl
-{
-    public double[] Weights { get; set; } = new double[Analyzer.Buckets];
-    public Color[] Colors { get; set; } = new Color[Analyzer.Buckets];
-    public int Dominant { get; set; } = -1;
-    public bool Empty { get; set; } = true;
-
-    public PaletteStrip()
-    {
-        BackColor = Theme.Card;
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = Begin(e);
         int n = Analyzer.Buckets;
+        int areaX = (int)(Width * 0.38);
+        int areaW = Width - areaX - Px(16);
+        int gap = Px(4);
+        int size = Math.Clamp((areaW - gap * (n - 1)) / n, Px(10), Px(28));
+        int total = size * n + gap * (n - 1);
+        int startX = Width - Px(16) - total;
+        int top = (Height - Px(40)) / 2;
+
+        string desc = Empty ? "Appears while syncing" : (Dominant >= 0 ? "The outlined hue drives the lamp" : "No dominant hue, using the average");
+        Theme.Draw(g, "Palette", Theme.Body, Theme.Fg, new Rectangle(Px(16), top, Math.Max(Px(40), startX - Px(32)), Px(22)));
+        Theme.Draw(g, desc, Theme.Small, Theme.Muted, new Rectangle(Px(16), top + Px(21), Math.Max(Px(40), startX - Px(32)), Px(18)));
+
         double max = 0;
         foreach (double w in Weights) max = Math.Max(max, w);
 
-        float gap = Px(6);
-        float barW = (Width - gap * (n - 1)) / n;
-        float baseY = Height - Px(24);
-        float topY = Px(6);
-
         for (int i = 0; i < n; i++)
         {
-            float x = i * (barW + gap);
+            var rect = new RectangleF(startX + i * (size + gap), (Height - size) / 2f, size, size);
             double frac = max > 0 ? Weights[i] / max : 0.0;
-            float h = Math.Max(Px(5), (float)frac * (baseY - topY));
-            var rect = new RectangleF(x, baseY - h, barW, h);
-            Color c = i < Colors.Length ? Colors[i] : Theme.Dim;
-            Color fill = Empty || frac <= 0 ? Color.FromArgb(64, 64, 64) : c;
-            FillRound(g, rect, Math.Min(barW / 2f, Px(4)), fill, null);
+            Color baseColor = i < Colors.Length ? Colors[i] : Theme.Dim;
+            int alpha = Empty || frac <= 0 ? 40 : (int)(70 + 185 * frac);
+            FillRound(g, rect, Px(4), Color.FromArgb(alpha, baseColor), null);
 
             if (i == Dominant && !Empty)
             {
-                using var outline = new Pen(Color.White, Math.Max(1.2f, Theme.Pxf(1.5)));
-                using var path = Theme.Round(new RectangleF(rect.X - 1.5f, rect.Y - 1.5f, rect.Width + 3f, rect.Height + 3f), Math.Min(barW / 2f, Px(5)));
-                g.DrawPath(outline, path);
+                var ring = RectangleF.Inflate(rect, Px(3), Px(3));
+                using var path = Theme.Round(ring, Px(6));
+                using var pen = new Pen(Theme.Fg, Math.Max(1.5f, Theme.Pxf(1.5)));
+                g.DrawPath(pen, path);
             }
-        }
-
-        string text = Empty ? "Palette appears while syncing" : (Dominant >= 0 ? "The highlighted hue drives the lamp" : "No dominant hue, using the average color");
-        Theme.Draw(g, text, Theme.Small, Theme.Muted, new Rectangle(0, Height - Px(20), Width, Px(20)));
-    }
-}
-
-internal sealed class HistoryStrip : BufferedControl
-{
-    private readonly Color[] samples = new Color[160];
-    private int count;
-    private int head;
-
-    public HistoryStrip()
-    {
-        BackColor = Theme.Card;
-    }
-
-    public void Push(Color color)
-    {
-        samples[head] = color;
-        head = (head + 1) % samples.Length;
-        if (count < samples.Length) count++;
-        Invalidate();
-    }
-
-    public void Reset()
-    {
-        count = 0;
-        head = 0;
-        Invalidate();
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = Begin(e);
-        var area = new RectangleF(0, 0, Width, Height - Px(2));
-        using var clip = Theme.Round(area, Px(4));
-        g.SetClip(clip);
-        using (var back = new SolidBrush(Theme.FieldFocus))
-        {
-            g.FillRectangle(back, area);
-        }
-
-        if (count > 0)
-        {
-            float w = area.Width / samples.Length;
-            for (int i = 0; i < count; i++)
-            {
-                int idx = (head - count + i + samples.Length * 2) % samples.Length;
-                float x = area.Right - (count - i) * w;
-                using var brush = new SolidBrush(samples[idx]);
-                g.FillRectangle(brush, x, area.Y, w + 1f, area.Height);
-            }
-        }
-        g.ResetClip();
-        using var border = new Pen(Theme.FieldBorder);
-        using var outline = Theme.Round(new RectangleF(0.5f, 0.5f, Width - 1f, Height - Px(2) - 1f), Px(4));
-        g.DrawPath(border, outline);
-    }
-}
-
-internal sealed class StatTiles : BufferedControl
-{
-    public string[] Labels { get; set; } = new[] { "Capture", "Sending", "Latency", "Mode" };
-    public string[] Values { get; set; } = new[] { "-", "-", "-", "-" };
-
-    public StatTiles()
-    {
-        Height = Px(84);
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = Begin(e);
-        int n = Labels.Length;
-        int gap = Px(12);
-        float w = (Width - gap * (n - 1)) / (float)n;
-        for (int i = 0; i < n; i++)
-        {
-            var rect = new RectangleF(i * (w + gap) + 0.5f, 0.5f, w - 1f, Height - 1f);
-            FillRound(g, rect, Px(8), Theme.Card, Theme.Border);
-            var inner = new Rectangle((int)rect.X + Px(16), (int)rect.Y + Px(12), (int)rect.Width - Px(32), Px(20));
-            Theme.Draw(g, Labels[i], Theme.Small, Theme.Muted, inner);
-            Theme.Draw(g, Values[i], Theme.H2, Theme.Fg, new Rectangle(inner.X, inner.Y + Px(22), inner.Width, Px(32)));
         }
     }
 }

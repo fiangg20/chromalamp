@@ -8,12 +8,24 @@ namespace Chromalamp;
 
 internal sealed partial class MainForm
 {
-    private HeroCard hero = null!;
+    private InfoBar infoBar = null!;
     private PillButton btnToggle = null!;
-    private StatTiles tiles = null!;
-    private PaletteStrip palette = null!;
-    private HistoryStrip history = null!;
+    private SettingRow screenRow = null!;
+    private SettingRow lampRow = null!;
+    private PreviewSwatch screenSwatch = null!;
+    private PreviewSwatch lampSwatch = null!;
+    private PaletteRow paletteRow = null!;
+    private InfoRows perfInfo = null!;
     private InfoRows lampInfo = null!;
+    private Card manualCard = null!;
+    private ToggleSwitch manualPower = null!;
+    private SelectBox manualMode = null!;
+    private ColorPicker colorPicker = null!;
+    private SliderBar tempSlider = null!;
+    private SliderBar brightSlider = null!;
+    private SettingRow tempRow = null!;
+    private SettingRow brightRow = null!;
+    private SwatchRow quickRow = null!;
     private InputBox ipBox = null!;
     private InputBox portBox = null!;
     private LampList lampList = null!;
@@ -23,6 +35,10 @@ internal sealed partial class MainForm
     private SelectBox monitorSelect = null!;
     private LogList logList = null!;
     private List<MonitorInfo> monitorList = new();
+    private bool manualSilent;
+    private bool manualDirty;
+    private long manualTouched;
+    private long manualLastSend;
 
     private static PillButton Btn(string label, int width, ButtonKind kind = ButtonKind.Secondary)
     {
@@ -42,7 +58,7 @@ internal sealed partial class MainForm
         {
             b.Location = new Point(x, 0);
             panel.Controls.Add(b);
-            x += b.Width + Theme.Px(10);
+            x += b.Width + Theme.Px(8);
         }
         return panel;
     }
@@ -84,21 +100,6 @@ internal sealed partial class MainForm
         };
         refreshers.Add(() => toggle.SetSilently(get()));
         toggle.SetSilently(get());
-        card.Add(row, 66);
-    }
-
-    private void AddSegment(Card card, string title, string desc, string[] items, Func<int> get, Action<int> set)
-    {
-        var segment = new SegmentedControl { Items = items };
-        var row = new SettingRow { Title = title, Desc = desc, Inner = segment };
-        segment.SelectedChanged += () =>
-        {
-            if (silent) return;
-            set(segment.SelectedIndex);
-            Commit();
-        };
-        refreshers.Add(() => segment.SetSelectedSilently(get()));
-        segment.SetSelectedSilently(get());
         card.Add(row, 68);
     }
 
@@ -137,44 +138,203 @@ internal sealed partial class MainForm
         var page = new ScrollPage();
         page.Add(new PageHeader { Title = "Dashboard" });
 
-        hero = new HeroCard();
-        btnToggle = Btn("Start", 120, ButtonKind.Primary);
-        var btnTest = Btn("Test lamp", 112);
-        var btnPower = Btn("Power", 96);
+        infoBar = new InfoBar();
+        btnToggle = Btn("Start", 92, ButtonKind.Primary);
         btnToggle.Click += (s, e) => ToggleSync();
-        btnTest.Click += async (s, e) => await engine.TestAsync();
-        btnPower.Click += (s, e) => engine.TogglePower();
-        foreach (var b in new Control[] { btnTest, btnPower, btnToggle })
-        {
-            hero.Controls.Add(b);
-            hero.Buttons.Add(b);
-        }
-        page.Add(hero);
+        infoBar.Controls.Add(btnToggle);
+        infoBar.ActionControl = btnToggle;
+        page.Add(infoBar);
 
-        tiles = new StatTiles();
-        page.Add(tiles);
+        var preview = NewCard("Live preview");
+        screenSwatch = new PreviewSwatch();
+        screenRow = new SettingRow { Title = "Screen color", Desc = "Not capturing", Inner = screenSwatch };
+        lampSwatch = new PreviewSwatch();
+        lampRow = new SettingRow { Title = "Lamp color", Desc = settings.LampIp, Inner = lampSwatch };
+        paletteRow = new PaletteRow();
+        preview.Add(screenRow, 68);
+        preview.Add(lampRow, 68);
+        preview.Add(paletteRow, 68);
+        page.Add(preview);
 
-        var paletteCard = new Card { Title = "Live palette", Subtitle = "The dominant hues on your screen right now", AutoHeight = false, Height = Theme.Px(232) };
-        palette = new PaletteStrip();
-        paletteCard.Controls.Add(palette);
-        paletteCard.Resize += (s, e) => palette.SetBounds(
-            paletteCard.Pad,
-            paletteCard.HeaderHeight,
-            Math.Max(10, paletteCard.Width - paletteCard.Pad * 2),
-            Math.Max(10, paletteCard.Height - paletteCard.HeaderHeight - paletteCard.Pad));
-        page.Add(paletteCard);
+        var performance = NewCard("Performance");
+        perfInfo = new InfoRows();
+        performance.Add(perfInfo, 148);
+        page.Add(performance);
 
-        var historyCard = new Card { Title = "Color history", Subtitle = "The last half minute of lamp colors", AutoHeight = false, Height = Theme.Px(176) };
-        history = new HistoryStrip();
-        historyCard.Controls.Add(history);
-        historyCard.Resize += (s, e) => history.SetBounds(
-            historyCard.Pad,
-            historyCard.HeaderHeight,
-            Math.Max(10, historyCard.Width - historyCard.Pad * 2),
-            Math.Max(10, historyCard.Height - historyCard.HeaderHeight - historyCard.Pad));
-        page.Add(historyCard);
-
+        BuildManual(page);
         AddPage(page);
+    }
+
+    private void BuildManual(ScrollPage page)
+    {
+        manualCard = NewCard("Manual control", "Sync is paused. Choose any color for the lamp");
+
+        manualPower = new ToggleSwitch();
+        manualPower.CheckedChanged += () =>
+        {
+            if (manualSilent) return;
+            manualTouched = Environment.TickCount64;
+            engine.SetPower(manualPower.Checked);
+        };
+        manualCard.Add(new SettingRow { Title = "Lamp power", Desc = "Turn the lamp on or off", Inner = manualPower }, 68);
+
+        manualMode = new SelectBox { Items = new[] { "Color", "White" }, Width = Theme.Px(160) };
+        manualMode.SetSelectedSilently(0);
+        manualMode.SelectedChanged += () =>
+        {
+            if (manualSilent) return;
+            ApplyManualMode();
+            MarkManual();
+        };
+        manualCard.Add(new SettingRow { Title = "Light type", Desc = "Colored or white light", Inner = manualMode }, 68);
+
+        quickRow = new SwatchRow();
+        quickRow.Items.Add(new QuickSwatch { Name = "Warm white", Temp = 2700 });
+        quickRow.Items.Add(new QuickSwatch { Name = "Cool white", Temp = 6500 });
+        quickRow.Items.Add(new QuickSwatch { Name = "Red", Color = Color.FromArgb(255, 0, 0) });
+        quickRow.Items.Add(new QuickSwatch { Name = "Orange", Color = Color.FromArgb(255, 120, 0) });
+        quickRow.Items.Add(new QuickSwatch { Name = "Yellow", Color = Color.FromArgb(255, 220, 0) });
+        quickRow.Items.Add(new QuickSwatch { Name = "Green", Color = Color.FromArgb(0, 255, 60) });
+        quickRow.Items.Add(new QuickSwatch { Name = "Cyan", Color = Color.FromArgb(0, 230, 255) });
+        quickRow.Items.Add(new QuickSwatch { Name = "Blue", Color = Color.FromArgb(30, 60, 255) });
+        quickRow.Items.Add(new QuickSwatch { Name = "Purple", Color = Color.FromArgb(150, 50, 255) });
+        quickRow.Items.Add(new QuickSwatch { Name = "Pink", Color = Color.FromArgb(255, 60, 160) });
+        quickRow.Picked += OnQuickPicked;
+        manualCard.Add(quickRow, 68);
+
+        colorPicker = new ColorPicker();
+        colorPicker.SetValue(Color.FromArgb(255, 160, 60), false);
+        colorPicker.ColorChanged += () =>
+        {
+            if (!manualSilent) MarkManual();
+        };
+        manualCard.Add(colorPicker, 236);
+
+        tempSlider = new SliderBar { Minimum = 2700, Maximum = 6500, Step = 50 };
+        tempSlider.SetValue(4000, false);
+        tempRow = new SettingRow { Title = "Color temperature", Desc = "From warm to cool white", Stacked = true, Inner = tempSlider, ValueText = "4000K", Visible = false };
+        tempSlider.ValueChanged += () =>
+        {
+            tempRow.ValueText = ((int)Math.Round(tempSlider.Value)).ToString(CultureInfo.InvariantCulture) + "K";
+            tempRow.Invalidate();
+            if (!manualSilent) MarkManual();
+        };
+        manualCard.Add(tempRow, 86);
+
+        brightSlider = new SliderBar { Minimum = 10, Maximum = 100, Step = 1 };
+        brightSlider.SetValue(100, false);
+        brightRow = new SettingRow { Title = "Brightness", Desc = "How bright the lamp is", Stacked = true, Inner = brightSlider, ValueText = "100%" };
+        brightSlider.ValueChanged += () =>
+        {
+            brightRow.ValueText = ((int)Math.Round(brightSlider.Value)).ToString(CultureInfo.InvariantCulture) + "%";
+            brightRow.Invalidate();
+            if (!manualSilent) MarkManual();
+        };
+        manualCard.Add(brightRow, 86);
+
+        page.Add(manualCard);
+    }
+
+    private void MarkManual()
+    {
+        manualDirty = true;
+        manualTouched = Environment.TickCount64;
+    }
+
+    private void ApplyManualMode()
+    {
+        bool white = manualMode.SelectedIndex == 1;
+        colorPicker.Visible = !white;
+        tempRow.Visible = white;
+        manualCard.Relayout();
+    }
+
+    private void OnQuickPicked(QuickSwatch swatch)
+    {
+        manualSilent = true;
+        try
+        {
+            manualPower.SetSilently(true);
+            if (swatch.Temp > 0)
+            {
+                manualMode.SetSelectedSilently(1);
+                tempSlider.SetValue(swatch.Temp, false);
+                tempRow.ValueText = swatch.Temp.ToString(CultureInfo.InvariantCulture) + "K";
+                tempRow.Invalidate();
+            }
+            else
+            {
+                manualMode.SetSelectedSilently(0);
+                colorPicker.SetValue(swatch.Color, false);
+            }
+        }
+        finally
+        {
+            manualSilent = false;
+        }
+        ApplyManualMode();
+        MarkManual();
+    }
+
+    private void SendManual()
+    {
+        manualDirty = false;
+        manualLastSend = Environment.TickCount64;
+        int dimming = (int)Math.Round(brightSlider.Value);
+        if (manualMode.SelectedIndex == 1)
+        {
+            engine.ManualWhite((int)Math.Round(tempSlider.Value), dimming);
+        }
+        else
+        {
+            var c = colorPicker.Value;
+            engine.ManualColor(c.R, c.G, c.B, dimming);
+        }
+        manualPower.SetSilently(true);
+    }
+
+    private void OnPilotForManual(PilotState pilot)
+    {
+        if (engine.Active || manualDirty) return;
+        if (Environment.TickCount64 - manualTouched < 3000) return;
+        SyncManualFromLamp(pilot);
+    }
+
+    private void SyncManualFromLamp(PilotState? pilot)
+    {
+        if (pilot == null) return;
+        manualSilent = true;
+        try
+        {
+            manualPower.SetSilently(pilot.State);
+            if (pilot.Dimming.HasValue)
+            {
+                brightSlider.SetValue(pilot.Dimming.Value, false);
+                brightRow.ValueText = pilot.Dimming.Value.ToString(CultureInfo.InvariantCulture) + "%";
+                brightRow.Invalidate();
+            }
+            if (pilot.SceneId.HasValue && pilot.SceneId.Value > 0)
+            {
+                manualPower.SetSilently(pilot.State);
+            }
+            else if (pilot.Temp.HasValue && pilot.Temp.Value > 0)
+            {
+                manualMode.SetSelectedSilently(1);
+                tempSlider.SetValue(pilot.Temp.Value, false);
+                tempRow.ValueText = pilot.Temp.Value.ToString(CultureInfo.InvariantCulture) + "K";
+                tempRow.Invalidate();
+            }
+            else if (pilot.R.HasValue && pilot.G.HasValue && pilot.B.HasValue)
+            {
+                manualMode.SetSelectedSilently(0);
+                colorPicker.SetValue(Color.FromArgb(pilot.R.Value, pilot.G.Value, pilot.B.Value), false);
+            }
+        }
+        finally
+        {
+            manualSilent = false;
+        }
+        ApplyManualMode();
     }
 
     private void RebuildMonitorItems()
@@ -191,16 +351,16 @@ internal sealed partial class MainForm
         var page = new ScrollPage();
         page.Add(new PageHeader { Title = "Sync" });
 
-        var source = NewCard("Source", "What gets captured and how it turns into a color");
-        AddSegment(source, "Sync mode", "SYNC_MODE · Auto switches between color and white on its own",
+        var source = NewCard("Source");
+        AddSelect(source, "Sync mode", "Choose how the lamp follows your screen",
             new[] { "Auto", "Color only", "White only" },
             () => (int)settings.SyncMode, i => settings.SyncMode = (SyncMode)i);
-        AddSegment(source, "Palette", "PALETTE_MODE · Dominant hue, or the plain average of the screen",
-            new[] { "Dominant", "Average" },
+        AddSelect(source, "Palette", "How the screen is turned into one color",
+            new[] { "Dominant color", "Average color" },
             () => (int)settings.PaletteMode, i => settings.PaletteMode = (PaletteMode)i);
 
         monitorSelect = new SelectBox();
-        var monitorRow = new SettingRow { Title = "Display", Desc = "MONITOR · Which screen to watch", Inner = monitorSelect };
+        var monitorRow = new SettingRow { Title = "Display", Desc = "Which screen to watch", Inner = monitorSelect };
         monitorSelect.SelectedChanged += () =>
         {
             if (silent) return;
@@ -211,10 +371,10 @@ internal sealed partial class MainForm
         source.Add(monitorRow, 68);
         RebuildMonitorItems();
 
-        AddToggle(source, "Ignore black bars", "IGNORE_BLACK_BARS · Skip letterbox bars when averaging the screen",
+        AddToggle(source, "Ignore black bars", "Skip letterbox bars when averaging the screen",
             () => settings.IgnoreBlackBars, v => settings.IgnoreBlackBars = v);
 
-        var presets = new SegmentedControl { Items = Presets.Names };
+        var presets = new SelectBox { Items = Presets.Names, Placeholder = "Choose a preset" };
         presets.SetSelectedSilently(-1);
         presets.SelectedChanged += () =>
         {
@@ -226,43 +386,43 @@ internal sealed partial class MainForm
             RefreshAll();
             Commit();
         };
-        source.Add(new SettingRow { Title = "Presets", Desc = "Quick starting points for the sliders below", Inner = presets }, 68);
+        source.Add(new SettingRow { Title = "Preset", Desc = "Quick starting points for the settings below", Inner = presets }, 68);
         page.Add(source);
 
-        var response = NewCard("Color response", "How quickly and how vividly the lamp follows the screen");
-        AddSlider(response, "Smoothing", "SMOOTHING · Lower is softer, higher reacts faster", 0.02, 1, 0.01, 2, "",
+        var response = NewCard("Color");
+        AddSlider(response, "Smoothing", "Lower is softer, higher reacts faster", 0.02, 1, 0.01, 2, "",
             () => settings.Smoothing, v => settings.Smoothing = v);
-        AddSlider(response, "Saturation boost", "SATURATION_BOOST · Makes colors more vivid", 0.5, 2.5, 0.05, 2, "x",
+        AddSlider(response, "Saturation boost", "Make colors more vivid", 0.5, 2.5, 0.05, 2, "x",
             () => settings.SaturationBoost, v => settings.SaturationBoost = v);
-        AddSlider(response, "Brightness gain", "BRIGHTNESS_GAIN · How strongly screen brightness drives the lamp", 0.5, 3, 0.05, 2, "x",
+        AddSlider(response, "Brightness gain", "How strongly the screen brightness drives the lamp", 0.5, 3, 0.05, 2, "x",
             () => settings.BrightnessGain, v => settings.BrightnessGain = v);
-        AddSlider(response, "Minimum brightness", "MIN_DIMMING · The dimmest the lamp may get", 10, 100, 1, 0, "%",
+        AddSlider(response, "Minimum brightness", "The dimmest the lamp can get", 10, 100, 1, 0, "%",
             () => settings.MinDimming, v => settings.MinDimming = (int)Math.Round(v));
-        AddSlider(response, "Maximum brightness", "MAX_DIMMING · The brightest the lamp may get", 10, 100, 1, 0, "%",
+        AddSlider(response, "Maximum brightness", "The brightest the lamp can get", 10, 100, 1, 0, "%",
             () => settings.MaxDimming, v => settings.MaxDimming = (int)Math.Round(v));
         page.Add(response);
 
-        var whiteCard = NewCard("White mode", "Used when the screen has very little color, like black, gray or white");
-        AddSlider(whiteCard, "Switch to white below", "CHROMA_ENTER · Color amount that triggers white mode", 0, 120, 1, 0, "",
+        var whiteCard = NewCard("White light");
+        AddSlider(whiteCard, "Switch to white below", "Amount of color that triggers white light", 0, 120, 1, 0, "",
             () => settings.ChromaEnter, v => settings.ChromaEnter = (int)Math.Round(v));
-        AddSlider(whiteCard, "Switch back to color above", "CHROMA_EXIT · Color amount that leaves white mode", 0, 160, 1, 0, "",
+        AddSlider(whiteCard, "Switch back to color above", "Amount of color that leaves white light", 0, 160, 1, 0, "",
             () => settings.ChromaExit, v => settings.ChromaExit = (int)Math.Round(v));
-        AddSlider(whiteCard, "White temperature", "WHITE_TEMP_CENTER · Base white of the lamp", 2700, 6500, 50, 0, "K",
+        AddSlider(whiteCard, "White temperature", "The base white of the lamp", 2700, 6500, 50, 0, "K",
             () => settings.WhiteTempCenter, v => settings.WhiteTempCenter = (int)Math.Round(v));
-        AddSlider(whiteCard, "Warm and cool range", "WHITE_TEMP_RANGE · How far a warm or cool tint can move the white", 0, 3800, 100, 0, "K",
+        AddSlider(whiteCard, "Warm and cool range", "How far a tint can shift the white", 0, 3800, 100, 0, "K",
             () => settings.WhiteTempRange, v => settings.WhiteTempRange = (int)Math.Round(v));
-        AddSlider(whiteCard, "Temperature step", "TEMP_THRESHOLD · Smallest white change that gets sent", 0, 1000, 10, 0, "K",
+        AddSlider(whiteCard, "Temperature step", "Smallest white change that gets sent", 0, 1000, 10, 0, "K",
             () => settings.TempThreshold, v => settings.TempThreshold = (int)Math.Round(v));
         page.Add(whiteCard);
 
-        var timing = NewCard("Timing", "Lower numbers feel more live but use more CPU and network");
-        AddSlider(timing, "Send interval", "SEND_INTERVAL_MS · How often updates go to the lamp", 40, 1000, 10, 0, " ms",
+        var timing = NewCard("Timing");
+        AddSlider(timing, "Send interval", "How often updates go to the lamp", 40, 1000, 10, 0, " ms",
             () => settings.SendIntervalMs, v => settings.SendIntervalMs = (int)Math.Round(v));
-        AddSlider(timing, "Capture interval", "CAPTURE_INTERVAL_MS · How often the screen is sampled", 16, 1000, 2, 0, " ms",
+        AddSlider(timing, "Capture interval", "How often the screen is sampled", 16, 1000, 2, 0, " ms",
             () => settings.CaptureIntervalMs, v => settings.CaptureIntervalMs = (int)Math.Round(v));
-        AddSlider(timing, "Color step", "COLOR_THRESHOLD · Smallest color change that gets sent", 0, 40, 1, 0, "",
+        AddSlider(timing, "Color step", "Smallest color change that gets sent", 0, 40, 1, 0, "",
             () => settings.ColorThreshold, v => settings.ColorThreshold = (int)Math.Round(v));
-        AddSlider(timing, "Brightness step", "DIMMING_THRESHOLD · Smallest brightness change that gets sent", 0, 30, 1, 0, "",
+        AddSlider(timing, "Brightness step", "Smallest brightness change that gets sent", 0, 30, 1, 0, "",
             () => settings.DimmingThreshold, v => settings.DimmingThreshold = (int)Math.Round(v));
         page.Add(timing);
 
@@ -274,7 +434,7 @@ internal sealed partial class MainForm
         var page = new ScrollPage();
         page.Add(new PageHeader { Title = "Lamp" });
 
-        connectionCard = NewCard("Connection", "Your WiZ lamp talks over UDP on your local network");
+        connectionCard = NewCard("Connection");
 
         ipBox = new InputBox { Text = settings.LampIp };
         ipBox.Committed += CommitIp;
@@ -282,7 +442,7 @@ internal sealed partial class MainForm
         {
             if (!ipBox.ContainsFocus) ipBox.Text = settings.LampIp;
         });
-        connectionCard.Add(new SettingRow { Title = "Lamp IP address", Desc = "LAMP_IP · Shown in the WiZ app, or use Scan below", Inner = ipBox }, 68);
+        connectionCard.Add(new SettingRow { Title = "IP address", Desc = "Shown in the WiZ app, or use Scan below", Inner = ipBox }, 68);
 
         portBox = new InputBox { Text = settings.LampPort.ToString(CultureInfo.InvariantCulture), DigitsOnly = true, Width = Theme.Px(120) };
         portBox.Committed += CommitPort;
@@ -290,11 +450,11 @@ internal sealed partial class MainForm
         {
             if (!portBox.ContainsFocus) portBox.Text = settings.LampPort.ToString(CultureInfo.InvariantCulture);
         });
-        connectionCard.Add(new SettingRow { Title = "Port", Desc = "LAMP_PORT · WiZ lamps use 38899", Inner = portBox }, 68);
+        connectionCard.Add(new SettingRow { Title = "Port", Desc = "WiZ lamps use 38899", Inner = portBox }, 68);
 
-        scanButton = Btn("Scan network", 150);
+        scanButton = Btn("Scan network", 132);
         scanButton.Click += async (s, e) => await ScanAsync();
-        scanRow = new SettingRow { Title = "Find lamps", Desc = "Looks for WiZ lamps on your network", Inner = scanButton };
+        scanRow = new SettingRow { Title = "Find lamps", Desc = "Look for WiZ lamps on your network", Inner = scanButton };
         connectionCard.Add(scanRow, 68);
 
         lampList = new LampList { Visible = false, Current = settings.LampIp };
@@ -310,26 +470,26 @@ internal sealed partial class MainForm
         connectionCard.Add(lampList, 4);
         page.Add(connectionCard);
 
-        var behavior = NewCard("Reliability", "How patiently Chromalamp waits for the lamp");
-        AddSlider(behavior, "First reply wait", "HELLO_TIMEOUT_MS · Time before warning that the lamp is silent", 500, 20000, 100, 0, " ms",
+        var behavior = NewCard("Reliability");
+        AddSlider(behavior, "First reply wait", "How long to wait before warning that the lamp is silent", 500, 20000, 100, 0, " ms",
             () => settings.HelloTimeoutMs, v => settings.HelloTimeoutMs = (int)Math.Round(v));
-        AddSlider(behavior, "Lost connection after", "REPLY_TIMEOUT_MS · Silence that counts as the lamp going offline", 1000, 60000, 500, 0, " ms",
+        AddSlider(behavior, "Lost connection after", "Silence that counts as the lamp going offline", 1000, 60000, 500, 0, " ms",
             () => settings.ReplyTimeoutMs, v => settings.ReplyTimeoutMs = (int)Math.Round(v));
-        AddSelect(behavior, "When syncing stops", "STOP_BEHAVIOR · What the lamp does when you pause or quit",
+        AddSelect(behavior, "When syncing stops", "What the lamp does when you pause or quit",
             new[] { "Restore its previous state", "Turn the lamp off", "Leave it as it is" },
             () => (int)settings.StopBehavior, i => settings.StopBehavior = (StopBehavior)i);
         page.Add(behavior);
 
-        var status = NewCard("Lamp status", "Live details reported by the lamp");
+        var status = NewCard("Lamp status");
         lampInfo = new InfoRows();
         status.Add(lampInfo, 196);
-        var test = Btn("Test lamp", 120);
-        var power = Btn("Toggle power", 140);
-        var refresh = Btn("Refresh", 110);
+        var test = Btn("Test lamp", 104);
+        var power = Btn("Toggle power", 124);
+        var refresh = Btn("Refresh", 90);
         test.Click += async (s, e) => await engine.TestAsync();
         power.Click += (s, e) => engine.TogglePower();
         refresh.Click += (s, e) => engine.Lamp.RequestPilot();
-        status.Add(ButtonRow(test, power, refresh), 40);
+        status.Add(ButtonRow(test, power, refresh), 34);
         page.Add(status);
 
         AddPage(page);
@@ -385,7 +545,7 @@ internal sealed partial class MainForm
             connectionCard.SetRowHeight(lampList, any ? found.Count * 52 + 4 : 4);
             lampList.Invalidate();
             scanRow.Desc = any
-                ? $"Found {found.Count} lamp(s). Click one to use it"
+                ? $"Found {found.Count} lamp(s). Select one to use it"
                 : "No lamps found. Check Wi-Fi and Allow local communication in the WiZ app";
             if (any) Log.Ok($"Found {found.Count} lamp(s): {string.Join(", ", found.Select(l => l.Ip))}");
             else Log.Warn("No lamps answered the scan");
@@ -409,45 +569,45 @@ internal sealed partial class MainForm
         var page = new ScrollPage();
         page.Add(new PageHeader { Title = "General" });
 
-        var startup = NewCard("Startup", "How Chromalamp starts and stays out of your way");
-        AddToggle(startup, "Start with Windows", "START_WITH_WINDOWS · Launches quietly in the tray when you sign in",
+        var startup = NewCard("Startup");
+        AddToggle(startup, "Start with Windows", "Launch quietly in the tray when you sign in",
             () => settings.StartWithWindows, v => settings.StartWithWindows = v,
             () => Autostart.Set(settings.StartWithWindows));
-        AddToggle(startup, "Start minimized", "START_MINIMIZED · Open in the tray instead of showing the window",
+        AddToggle(startup, "Start minimized", "Open in the tray instead of showing the window",
             () => settings.StartMinimized, v => settings.StartMinimized = v);
-        AddToggle(startup, "Start syncing on launch", "AUTO_START_SYNC · Begin matching the lamp as soon as the app opens",
+        AddToggle(startup, "Start syncing on launch", "Begin matching the lamp as soon as the app opens",
             () => settings.AutoStartSync, v => settings.AutoStartSync = v);
-        AddToggle(startup, "Close button hides to tray", "CLOSE_TO_TRAY · Keeps syncing when you close the window",
+        AddToggle(startup, "Close button hides to tray", "Keep syncing when you close the window",
             () => settings.CloseToTray, v => settings.CloseToTray = v);
         page.Add(startup);
 
         var behavior = NewCard("Behavior");
-        AddToggle(behavior, "Pause when the PC is locked", "PAUSE_WHEN_LOCKED · Resumes automatically when you unlock",
+        AddToggle(behavior, "Pause when the PC is locked", "Resume automatically when you unlock",
             () => settings.PauseWhenLocked, v => settings.PauseWhenLocked = v);
-        AddToggle(behavior, "Tray notifications", "NOTIFICATIONS · Short pop-ups while the window is hidden",
+        AddToggle(behavior, "Tray notifications", "Short pop-ups while the window is hidden",
             () => settings.Notifications, v => settings.Notifications = v);
-        AddToggle(behavior, "Live preview", "LIVE_STATUS · Animate the dashboard. Turn off to save a little CPU",
+        AddToggle(behavior, "Live preview", "Animate the dashboard. Turn off to save a little CPU",
             () => settings.LiveStatus, v => settings.LiveStatus = v);
         page.Add(behavior);
 
-        var hotkeys = NewCard("Hotkeys", "Press the box, then your shortcut. Backspace clears it");
-        AddToggle(hotkeys, "Enable hotkeys", "HOTKEYS_ENABLED · Global shortcuts that work in any app",
+        var hotkeys = NewCard("Hotkeys");
+        AddToggle(hotkeys, "Enable hotkeys", "Global shortcuts that work in any app",
             () => settings.HotkeysEnabled, v => settings.HotkeysEnabled = v,
             () => RegisterHotkeys());
-        AddHotkey(hotkeys, "Pause or resume sync", "TOGGLE_HOTKEY",
+        AddHotkey(hotkeys, "Pause or resume sync", "Select the box, then press your shortcut",
             () => settings.ToggleHotkey, v => settings.ToggleHotkey = v);
-        AddHotkey(hotkeys, "Cycle sync mode", "MODE_HOTKEY · Auto, color only, white only",
+        AddHotkey(hotkeys, "Cycle sync mode", "Auto, color only, white only. Backspace clears a shortcut",
             () => settings.ModeHotkey, v => settings.ModeHotkey = v);
         page.Add(hotkeys);
 
-        var data = NewCard("Data", SettingsStore.FilePath);
-        var openFolder = Btn("Open folder", 140);
-        var openLog = Btn("Open log file", 150);
-        var reset = Btn("Reset settings", 150, ButtonKind.Danger);
+        var data = NewCard("Data");
+        var openFolder = Btn("Open folder", 120);
+        var openLog = Btn("Open log file", 132);
+        var reset = Btn("Reset settings", 132, ButtonKind.Danger);
         openFolder.Click += (s, e) => OpenPath(SettingsStore.Dir, true);
         openLog.Click += (s, e) => OpenPath(Log.FilePath, false);
         reset.Click += (s, e) => ResetSettings();
-        data.Add(ButtonRow(openFolder, openLog, reset), 40);
+        data.Add(ButtonRow(openFolder, openLog, reset), 34);
         page.Add(data);
 
         AddPage(page);
@@ -497,7 +657,7 @@ internal sealed partial class MainForm
         logList = new LogList { Dock = DockStyle.Fill };
         listHost.Controls.Add(logList);
 
-        var toolbar = new Panel { Dock = DockStyle.Top, Height = Theme.Px(64), BackColor = Theme.Bg };
+        var toolbar = new Panel { Dock = DockStyle.Top, Height = Theme.Px(60), BackColor = Theme.Bg };
         var title = new Label
         {
             Text = "Activity",
@@ -507,9 +667,9 @@ internal sealed partial class MainForm
             AutoSize = true,
             Location = new Point(0, Theme.Px(6))
         };
-        var clear = Btn("Clear", 90, ButtonKind.Danger);
-        var copy = Btn("Copy all", 104);
-        var open = Btn("Open file", 110);
+        var clear = Btn("Clear", 80, ButtonKind.Danger);
+        var copy = Btn("Copy all", 92);
+        var open = Btn("Open file", 96);
         clear.Click += (s, e) => Log.Clear();
         copy.Click += (s, e) =>
         {
@@ -532,8 +692,8 @@ internal sealed partial class MainForm
             foreach (var b in new[] { open, copy, clear })
             {
                 x -= b.Width;
-                b.Location = new Point(x, Theme.Px(8));
-                x -= Theme.Px(10);
+                b.Location = new Point(x, Theme.Px(10));
+                x -= Theme.Px(8);
             }
         };
 

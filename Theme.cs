@@ -12,7 +12,7 @@ internal static class Theme
     public static readonly Color Bg = Color.FromArgb(32, 32, 32);
     public static readonly Color Rail = Color.FromArgb(32, 32, 32);
     public static readonly Color Card = Color.FromArgb(43, 43, 43);
-    public static readonly Color Border = Color.FromArgb(54, 54, 54);
+    public static readonly Color Border = Color.FromArgb(39, 39, 39);
     public static readonly Color Field = Color.FromArgb(52, 52, 52);
     public static readonly Color FieldHover = Color.FromArgb(58, 58, 58);
     public static readonly Color FieldFocus = Color.FromArgb(30, 30, 30);
@@ -21,9 +21,13 @@ internal static class Theme
     public static readonly Color Selected = Color.FromArgb(46, 46, 46);
     public static readonly Color Flyout = Color.FromArgb(44, 44, 44);
     public static readonly Color Fg = Color.FromArgb(255, 255, 255);
-    public static readonly Color Muted = Color.FromArgb(197, 197, 197);
-    public static readonly Color Dim = Color.FromArgb(157, 157, 157);
-    public static readonly Color Disabled = Color.FromArgb(110, 110, 110);
+    public static readonly Color Muted = Color.FromArgb(206, 206, 206);
+    public static readonly Color Dim = Color.FromArgb(152, 152, 152);
+    public static readonly Color Disabled = Color.FromArgb(104, 104, 104);
+    public static readonly Color InfoBg = Color.FromArgb(47, 47, 47);
+    public static readonly Color SuccessBg = Color.FromArgb(57, 61, 27);
+    public static readonly Color WarnBg = Color.FromArgb(67, 53, 25);
+    public static readonly Color ErrorBg = Color.FromArgb(68, 39, 38);
     public static readonly Color Good = Color.FromArgb(108, 203, 95);
     public static readonly Color Warn = Color.FromArgb(252, 225, 0);
     public static readonly Color Bad = Color.FromArgb(255, 153, 164);
@@ -38,6 +42,7 @@ internal static class Theme
     public static readonly Font H2 = new("Segoe UI Semibold", 15f);
     public static readonly Font H1 = new("Segoe UI Semibold", 21f);
     public static readonly Font Mono = new("Consolas", 9.5f);
+    public static readonly Font? Icons = MakeIconFont();
 
     private static float ComputeScale()
     {
@@ -50,6 +55,25 @@ internal static class Theme
         {
         }
         return 1f;
+    }
+
+    private static Font? MakeIconFont()
+    {
+        try
+        {
+            foreach (var family in FontFamily.Families)
+            {
+                if (family.Name == "Segoe Fluent Icons") return new Font(family.Name, 12f);
+            }
+            foreach (var family in FontFamily.Families)
+            {
+                if (family.Name == "Segoe MDL2 Assets") return new Font(family.Name, 12f);
+            }
+        }
+        catch
+        {
+        }
+        return null;
     }
 
     private static string PickFamily()

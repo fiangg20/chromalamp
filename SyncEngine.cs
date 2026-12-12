@@ -235,6 +235,18 @@ internal sealed class SyncEngine : IDisposable
         _ = Task.Delay(400).ContinueWith(_ => Lamp.RequestPilot());
     }
 
+    public void ManualColor(int r, int g, int b, int dimming)
+    {
+        if (enabled) return;
+        Lamp.SetColor(r, g, b, Math.Clamp(dimming, 10, 100));
+    }
+
+    public void ManualWhite(int temp, int dimming)
+    {
+        if (enabled) return;
+        Lamp.SetWhite(Math.Clamp(temp, 2700, 6500), Math.Clamp(dimming, 10, 100));
+    }
+
     public void TogglePower()
     {
         bool isOn = Lamp.LastPilot?.State ?? true;

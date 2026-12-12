@@ -36,7 +36,7 @@ internal sealed partial class MainForm : Form
     private bool lastOnline;
     private int pageIndex = -1;
     private long lastHistoryTick;
-    private (int, int, int, string, string, bool) heroKey;
+    private (int, int, string, string, bool) previewKey;
     private long lastInfoTick;
     private Color dispScreen = Color.FromArgb(20, 22, 30);
     private Color dispLamp = Color.FromArgb(20, 22, 30);
@@ -71,6 +71,7 @@ internal sealed partial class MainForm : Form
 
         engine.ActiveChanged += active => UI(() => UpdateStatus(engine.Latest));
         engine.Notice += message => UI(() => Notify(message, false));
+        engine.Lamp.PilotReceived += pilot => UI(() => OnPilotForManual(pilot));
         Log.Added += OnLogAdded;
         Log.Cleared += OnLogCleared;
         SystemEvents.SessionSwitch += OnSessionSwitch;
@@ -208,10 +209,11 @@ internal sealed partial class MainForm : Form
         footerHost.Controls.Add(footer);
 
         string[] labels = { "Dashboard", "Sync", "Lamp", "General", "Activity" };
+        string[] glyphs = { "\uE80F", "\uE895", "\uE706", "\uE713", "\uE81C" };
         for (int i = 0; i < labels.Length; i++)
         {
             int index = i;
-            var item = new NavItem { Label = labels[i], IconKind = i };
+            var item = new NavItem { Label = labels[i], Glyph = glyphs[i], IconKind = i };
             item.Click += (s, e) => ShowPage(index);
             navItems.Add(item);
             navPanel.Controls.Add(item);
@@ -259,6 +261,7 @@ internal sealed partial class MainForm : Form
         if (pages[index] is ScrollPage scroll) scroll.Relayout();
         if (index == 1) RebuildMonitorItems();
         if (index == 4) FillLogs();
+        if (index == 0) SyncManualFromLamp(engine.Lamp.LastPilot);
         RefreshAll();
     }
 
@@ -348,6 +351,7 @@ internal sealed partial class MainForm : Form
     private void OnUiTick()
     {
         var snap = engine.Latest;
+        if (manualDirty && !engine.Active && Environment.TickCount64 - manualLastSend >= 90) SendManual();
         if (snap.Active != lastActive || snap.Online != lastOnline)
         {
             lastActive = snap.Active;
@@ -372,30 +376,39 @@ internal sealed partial class MainForm : Form
     {
         bool active = engine.Active;
         string ip = settings.LampIp;
+        bool hotkey = settings.HotkeysEnabled && !string.IsNullOrWhiteSpace(settings.ToggleHotkey);
 
         if (active && snap.Online)
         {
-            hero.Status = "Syncing";
-            hero.StatusSub = $"Matching {ip} to your screen";
-            hero.StatusColor = Theme.Good;
+            infoBar.Kind = Severity.Success;
+            infoBar.Title = "Syncing";
+            infoBar.Message = $"Matching {ip} to your screen.";
         }
         else if (active)
         {
-            hero.Status = "Waiting for the lamp";
-            hero.StatusSub = $"No reply from {ip} yet. Check the Lamp page";
-            hero.StatusColor = Theme.Warn;
+            infoBar.Kind = Severity.Warning;
+            infoBar.Title = "Waiting for the lamp";
+            infoBar.Message = $"No reply from {ip} yet. Check the Lamp page.";
+        }
+        else if (!snap.Online)
+        {
+            infoBar.Kind = Severity.Error;
+            infoBar.Title = "Lamp not found";
+            infoBar.Message = $"{ip} did not answer. Check the Lamp page.";
         }
         else
         {
-            bool hotkey = settings.HotkeysEnabled && !string.IsNullOrWhiteSpace(settings.ToggleHotkey);
-            hero.Status = "Paused";
-            hero.StatusSub = hotkey ? $"Press Start or {settings.ToggleHotkey} to sync {ip}" : $"Press Start to sync {ip}";
-            hero.StatusColor = snap.Online ? Theme.Muted : Theme.Bad;
+            infoBar.Kind = Severity.Info;
+            infoBar.Title = "Sync is paused";
+            infoBar.Message = hotkey ? $"Select Start or press {settings.ToggleHotkey}." : "Select Start to match the lamp to your screen.";
         }
-        hero.Invalidate();
 
         btnToggle.Label = active ? "Pause" : "Start";
         btnToggle.Invalidate();
+
+        manualCard.Enabled = !active;
+        manualCard.Subtitle = active ? "Pause sync to control the lamp yourself" : "Sync is paused. Choose any color for the lamp";
+        manualCard.Invalidate();
 
         footer.Active = active;
         footer.Online = snap.Online;
@@ -411,55 +424,48 @@ internal sealed partial class MainForm : Form
     {
         if (!settings.LiveStatus)
         {
-            hero.Dark = true;
-            hero.Placeholder = true;
-            hero.ScreenDetail = "";
-            hero.LampDetail = settings.LampIp;
-            hero.ModeText = "";
-            hero.Invalidate();
-            palette.Empty = true;
-            palette.Invalidate();
+            screenRow.Desc = "Live preview is off";
+            lampRow.Desc = settings.LampIp;
+            screenRow.Invalidate();
+            lampRow.Invalidate();
+            paletteRow.Empty = true;
+            paletteRow.Invalidate();
             return;
         }
 
-        hero.Dark = false;
-        dispScreen = Theme.Mix(dispScreen, snap.HasFrame ? snap.Screen : Color.FromArgb(20, 22, 30), 0.35);
-        dispLamp = Theme.Mix(dispLamp, snap.HasFrame ? snap.Lamp : Color.FromArgb(20, 22, 30), 0.35);
-        hero.ScreenColor = dispScreen;
-        hero.LampColor = dispLamp;
-        hero.Placeholder = !snap.HasFrame;
-        hero.ScreenDetail = snap.HasFrame ? $"rgb({dispScreen.R}, {dispScreen.G}, {dispScreen.B})" : "Not capturing";
-        hero.LampDetail = snap.HasFrame ? snap.Detail : settings.LampIp;
-        hero.ModeText = snap.ModeLabel;
-        hero.Dimming = snap.Dimming;
-        var key = (dispScreen.ToArgb(), dispLamp.ToArgb(), snap.Dimming, snap.Detail, snap.ModeLabel, snap.HasFrame);
-        if (!key.Equals(heroKey))
+        dispScreen = Theme.Mix(dispScreen, snap.HasFrame ? snap.Screen : Color.FromArgb(32, 32, 32), 0.4);
+        dispLamp = Theme.Mix(dispLamp, snap.HasFrame ? snap.Lamp : Color.FromArgb(32, 32, 32), 0.4);
+        screenSwatch.Set(dispScreen);
+        lampSwatch.Set(dispLamp);
+
+        string screenText = snap.HasFrame ? $"rgb({dispScreen.R}, {dispScreen.G}, {dispScreen.B})" : "Not capturing";
+        string lampText = snap.HasFrame ? $"{snap.Detail}, brightness {snap.Dimming}%" : settings.LampIp;
+        var key = (dispScreen.ToArgb(), dispLamp.ToArgb(), screenText, lampText, snap.HasFrame);
+        if (!key.Equals(previewKey))
         {
-            heroKey = key;
-            hero.Invalidate();
+            previewKey = key;
+            screenRow.Desc = screenText;
+            lampRow.Desc = lampText;
+            screenRow.Invalidate();
+            lampRow.Invalidate();
         }
 
         long now = Environment.TickCount64;
         if (now - lastHistoryTick < 200) return;
         lastHistoryTick = now;
 
-        palette.Weights = snap.Weights;
-        palette.Colors = snap.BucketColors;
-        palette.Dominant = snap.Dominant;
-        palette.Empty = !snap.HasFrame;
-        palette.Invalidate();
+        paletteRow.Weights = snap.Weights;
+        paletteRow.Colors = snap.BucketColors;
+        paletteRow.Dominant = snap.Dominant;
+        paletteRow.Empty = !snap.HasFrame;
+        paletteRow.Invalidate();
 
-        string latency = snap.LatencyMs >= 0 ? $"{snap.LatencyMs} ms" : "-";
-        tiles.Values = new[]
-        {
-            snap.Active ? $"{snap.CaptureFps.ToString("0", CultureInfo.InvariantCulture)} fps" : "-",
-            snap.Active ? $"{snap.SendsPerSec.ToString("0", CultureInfo.InvariantCulture)} / s" : "-",
-            latency,
-            snap.Active && snap.HasFrame ? snap.ModeLabel : ModeNames[(int)settings.SyncMode]
-        };
-        tiles.Invalidate();
-
-        if (snap.Active && snap.HasFrame) history.Push(dispLamp);
+        perfInfo.Rows.Clear();
+        perfInfo.Rows.Add(("Capture rate", snap.Active ? $"{snap.CaptureFps.ToString("0", CultureInfo.InvariantCulture)} fps" : "-", Theme.Fg));
+        perfInfo.Rows.Add(("Updates sent", snap.Active ? $"{snap.SendsPerSec.ToString("0", CultureInfo.InvariantCulture)} per second" : "-", Theme.Fg));
+        perfInfo.Rows.Add(("Lamp latency", snap.LatencyMs >= 0 ? $"{snap.LatencyMs} ms" : "-", Theme.Fg));
+        perfInfo.Rows.Add(("Light type", snap.Active && snap.HasFrame ? snap.ModeLabel : ModeNames[(int)settings.SyncMode], Theme.Fg));
+        perfInfo.Invalidate();
     }
 
     private void UpdateLampInfo(EngineSnapshot snap)
